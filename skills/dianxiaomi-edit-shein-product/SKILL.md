@@ -36,7 +36,7 @@ Do not switch into standalone title, description, or pricing skills. Those light
 ```
 
 - If the user did not specify a product, default to the most recent product under `data/<offerId>/`.
-- If only `raw-product.json` exists and the product has not yet been crawled into Dianxiaomi, first switch to `dianxiaomi-1688-crawl`.
+- If only `raw-product.json` exists and the product has not yet been crawled into Dianxiaomi, stop and report that the product is not in Dianxiaomi yet.
 - Prefer a known SHEIN product id or direct edit URL. If the claim result did not expose an id, use the SHEIN collection-box list only to discover a uniquely verified `rowid`; do not enter editing by clicking the list Edit action.
 
 ## Entry

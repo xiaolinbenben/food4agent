@@ -11,7 +11,7 @@ Find the crawled product on the Dianxiaomi data acquisition page, click that row
 
 ## Prerequisites
 
-- The product already appears in the data acquisition list through `dianxiaomi-1688-crawl` or another Dianxiaomi crawl method.
+- The product already appears in the data acquisition list through a Dianxiaomi crawl method.
 - The target store is known. If the page has only one selectable store and the user has asked to claim the product, that store can be used.
 - You must use `control-chrome` to control the user's real Chrome and operate according to the currently visible page state.
 - If claiming may be followed by SHEIN editing, locate the corresponding `raw-product.json` and keep the path available. Do not start SHEIN image generation during claim; `dianxiaomi-shein-image-generate` starts after the SHEIN edit page is open so page colors and SKU rows can drive the plan.

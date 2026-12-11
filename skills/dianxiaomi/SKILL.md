@@ -19,7 +19,7 @@ Use this skill when the user asks to create, edit, review, or publish product dr
 - Standard product data, such as a 1688 crawl result, AI-completed product data, or Dianxiaomi import fields.
 - Listing mode. Default to creating a draft.
 
-If the product source is 1688 and the user asks to "list it in Dianxiaomi", "crawl it into Dianxiaomi", or handle "the product just crawled", prefer `dianxiaomi-1688-crawl` and submit the 1688 link through the Dianxiaomi data acquisition entry. Do not default to manually creating a new product directly in SHEIN, TikTok, or another platform page.
+If the user asks to list a product in Dianxiaomi or handle a product that was just crawled, use product data already present in Dianxiaomi or the supplied standard product data. Do not default to manually creating a new product directly in SHEIN, TikTok, or another platform page.
 
 ## Operating Principles
 
