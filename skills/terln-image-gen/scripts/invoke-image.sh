@@ -300,8 +300,7 @@ function run(argv) {
     operation: argv[0],
     model: argv[1],
     size: argv[2],
-    saved_files: [outputPath],
-    display_markdown: [`![Generated image](<${outputPath}>)`]
+    saved_files: [outputPath]
   });
 }
 JXA

@@ -1,6 +1,6 @@
 ---
 name: terln-image-gen
-description: 用 gpt-image-2 生成或编辑图片。用户要生图、改图、用参考图合成，或在对话里看生成结果时使用。不要向用户要 API key，脚本会读取 Codex 配置里的 experimental_bearer_token。
+description: 用 gpt-image-2 生成或编辑图片。用户要生图、改图、用参考图合成时使用。不要向用户要 API key，脚本会读取 Codex 配置里的 experimental_bearer_token。
 ---
 
 # Terln Image Gen
@@ -13,7 +13,7 @@ description: 用 gpt-image-2 生成或编辑图片。用户要生图、改图、
 - Windows：`%USERPROFILE%\.codex\config.toml`
 - 设置了 `CODEX_HOME` 时，两边都改读 `$CODEX_HOME/config.toml`（Windows 上是 `%CODEX_HOME%\config.toml`）
 
-在这个 skill 目录里运行脚本，每次一张。把结果里的图片 Markdown 贴到回复中。
+在这个 skill 目录里运行脚本，每次一张。只回报 `saved_files` 路径，不要把图片或图片 Markdown 放进回复。
 
 macOS：
 

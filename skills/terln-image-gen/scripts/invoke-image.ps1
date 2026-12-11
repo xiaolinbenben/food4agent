@@ -311,15 +311,12 @@ try {
   }
 
   Save-ImageResult -Body $body -Path $target.path -Timeout $TimeoutSeconds
-  $displayPath = $target.path.Replace('\', '/')
-  $markdown = "![Generated image](<$displayPath>)"
   [ordered]@{
     status = 'completed'
     operation = $operation
     model = $Model
     size = $Size
     saved_files = @($target.path)
-    display_markdown = @($markdown)
   } | ConvertTo-Json -Depth 8 -Compress
   exit 0
 } catch {
