@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"strings"
@@ -85,15 +86,21 @@ func skipZipEntry(name string) bool {
 }
 
 func validateZipName(name string) error {
-	if name == "" || strings.Contains(name, "\\") || strings.ContainsRune(name, 0) || strings.HasPrefix(name, "/") {
-		return errors.New("文件路径无效")
+	if name == "" {
+		return errors.New("压缩包包含空文件路径，请移除该文件后重新上传")
+	}
+	if strings.ContainsRune(name, 0) {
+		return errors.New("压缩包包含无法识别的文件路径，请检查并移除该文件后重新上传")
 	}
 	for _, part := range strings.Split(name, "/") {
-		if part == "" || part == "." || part == ".." || strings.HasPrefix(part, ".") {
-			return errors.New("文件路径无效")
+		if part == "" || part == "." || part == ".." {
+			return fmt.Errorf("压缩包包含路径穿越文件 %q，请移除该文件后重新上传", name)
+		}
+		if strings.HasPrefix(part, ".") {
+			return fmt.Errorf("压缩包包含不允许的隐藏文件 %q，请移除该文件后重新上传", name)
 		}
 		if part == "node_modules" || part == ".git" {
-			return errors.New("文件路径无效")
+			return fmt.Errorf("压缩包包含不允许的目录 %q，请移除该目录后重新上传", part)
 		}
 	}
 	return nil
