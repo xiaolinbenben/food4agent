@@ -3,6 +3,7 @@ import { Check, Copy, Eye, EyeOff, Search, X } from "lucide-react";
 import { SkillCategoryNav, catalogHref } from "@/components/skill-category-nav";
 import { SkillCopyButton } from "@/components/skill-copy-button";
 import { SkillView } from "@/components/skill-view";
+import { UploadZipButton } from "@/components/upload-zip-button";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { badgeVariants } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -37,6 +38,7 @@ import {
 } from "@/console/api";
 import type { ConsoleRoute } from "@/console/paths";
 import { useSession } from "@/console/session";
+import { readSkillZip } from "@/console/zip-skill";
 
 export function ConsoleApp({ route }: { route: ConsoleRoute }) {
   return (
@@ -396,17 +398,32 @@ function NewSkillPage({ userId }: { userId: string }) {
   const [displayName, setDisplayName] = useState("");
   const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState("private");
+  const [zip, setZip] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   if (session.status !== "in" || !session.account) return <p className="font-bold">加载中</p>;
   if (session.account.user_id !== userId) return <WrongAccount userId={session.account.user_id} />;
+
+  async function fillFromZip(file: File) {
+    setError("");
+    try {
+      const meta = await readSkillZip(file);
+      setZip(file);
+      setName(meta.id);
+      setDisplayName(meta.displayName);
+      setDescription(meta.description);
+    } catch (caught) {
+      setZip(null);
+      setError(caught instanceof Error ? caught.message : "压缩包无法读取");
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault();
     setSubmitting(true);
     setError("");
     try {
-      const detail = await createSkill({ name, display_name: displayName, description, visibility });
+      const detail = await createSkill({ name, display_name: displayName, description, visibility, file: zip ?? undefined });
       window.location.href = `/${userId}/skills/${detail.skill.name}/edit`;
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "创建失败");
@@ -415,38 +432,41 @@ function NewSkillPage({ userId }: { userId: string }) {
   }
 
   return (
-    <div className="space-y-4">
-      <PageHead userId={userId} items={[{ href: `/${userId}/skills`, label: "技能" }, { label: "新建" }]} title="新建 Skill" />
-      <Card>
-        <CardContent>
-          <form className="space-y-4" onSubmit={(event) => void submit(event)}>
-            <div className="grid grid-cols-[minmax(0,1fr)_11rem] items-end gap-x-4 gap-y-2">
-              <span className="text-sm font-bold uppercase">Skill ID</span>
-              <span className="text-sm font-bold uppercase">可见性</span>
-              <Input value={name} placeholder="xxx-xxx（英文）" onChange={(event) => setName(event.target.value)} />
-              <div className="relative">
-                <Select value={visibility} onValueChange={setVisibility}>
-                  <SelectTrigger className="focus:translate-x-0 focus:translate-y-0 focus:shadow-[4px_4px_0px_hsl(var(--shadow-color))]">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="private">私有</SelectItem>
-                    <SelectItem value="public">公开</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <Field label="名称" value={displayName} onChange={setDisplayName} placeholder="填写技能名称" />
-            <label className="block space-y-2 text-sm font-bold uppercase">
-              <span>简介</span>
-              <Textarea value={description} onChange={(event) => setDescription(event.target.value)} />
-            </label>
-            {error && <ErrorText>{error}</ErrorText>}
-            <Button type="submit" disabled={submitting}>{submitting ? "创建中" : "创建"}</Button>
-          </form>
-        </CardContent>
-      </Card>
-    </div>
+    <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+      <PageHead
+        userId={userId}
+        items={[{ href: `/${userId}/skills`, label: "技能" }, { label: "新建" }]}
+        title="新建 Skill"
+        actions={(
+          <>
+            <UploadZipButton disabled={submitting} onFile={(file) => void fillFromZip(file)} />
+            <Button type="submit" disabled={submitting}>{submitting ? "创建中" : "完成创建"}</Button>
+          </>
+        )}
+      />
+      <div className="grid grid-cols-[minmax(0,1fr)_11rem] items-end gap-x-4 gap-y-2">
+        <span className="text-sm font-bold uppercase">Skill ID</span>
+        <span className="text-sm font-bold uppercase">可见性</span>
+        <Input value={name} placeholder="xxx-xxx（英文）" onChange={(event) => setName(event.target.value)} />
+        <div className="relative">
+          <Select value={visibility} onValueChange={setVisibility}>
+            <SelectTrigger className="focus:translate-x-0 focus:translate-y-0 focus:shadow-[4px_4px_0px_hsl(var(--shadow-color))]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="private">私有</SelectItem>
+              <SelectItem value="public">公开</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+      <Field label="名称" value={displayName} onChange={setDisplayName} placeholder="填写技能显示名称" />
+      <label className="block space-y-2 text-sm font-bold uppercase">
+        <span>简介</span>
+        <Textarea value={description} onChange={(event) => setDescription(event.target.value)} />
+      </label>
+      {error && <ErrorText>{error}</ErrorText>}
+    </form>
   );
 }
 
@@ -677,7 +697,7 @@ function SkillEditorPage({ userId, name }: { userId: string; name: string }) {
               </button>
             ))}
           </div>
-          <Input value={newPath} placeholder="references/a.md" onChange={(event) => setNewPath(event.target.value)} />
+          <Input value={newPath} placeholder="path/filename.md" onChange={(event) => setNewPath(event.target.value)} />
           <Button type="button" className="w-full" onClick={() => {
             const path = newPath.trim();
             if (!path || files.some((file) => file.path === path)) return;
@@ -685,21 +705,17 @@ function SkillEditorPage({ userId, name }: { userId: string; name: string }) {
             setSelected(path);
             setNewPath("");
           }}>添加文件</Button>
-          <label className="block space-y-2 text-sm font-bold uppercase">
-            <span>上传 ZIP</span>
-            <Input type="file" accept=".zip,application/zip" onChange={(event) => {
-              const file = event.target.files?.[0];
-              if (!file) return;
-              setBusy(true);
-              void uploadZip(name, file).then((next) => {
-                setDetail(next);
-                setFiles(next.files);
-                setSelected(next.files[0]?.path ?? "SKILL.md");
-                setMessage("草稿已替换");
-              }).catch((caught) => setError(caught instanceof Error ? caught.message : "上传失败")).finally(() => setBusy(false));
-            }} />
-          </label>
-          <a className={buttonVariants({ variant: "secondary", className: "w-full" })} href={`/${userId}/skills/${name}/versions`}>历史版本</a>
+          <UploadZipButton className="w-full" disabled={busy} onFile={(file) => {
+            setBusy(true);
+            setError("");
+            void uploadZip(name, file).then((next) => {
+              setDetail(next);
+              setFiles(next.files);
+              setSelected(next.files[0]?.path ?? "SKILL.md");
+              setMessage("草稿已替换");
+            }).catch((caught) => setError(caught instanceof Error ? caught.message : "上传失败")).finally(() => setBusy(false));
+          }} />
+          <a className={buttonVariants({ variant: "secondary", className: "w-full" })} href={`/${userId}/skills/${name}/versions`}>查看历史版本</a>
         </section>
 
         <section className="min-w-0 space-y-3 border-3 border-foreground bg-card p-4 shadow-[4px_4px_0px_hsl(var(--shadow-color))]">
@@ -854,7 +870,7 @@ function PublishPage({ userId, name }: { userId: string; name: string }) {
         title={`发布 ${name}`}
         actions={(
           <>
-            <Button disabled={busy} onClick={() => void publish()}>{busy ? "发布中" : "发布"}</Button>
+            <Button disabled={busy} onClick={() => void publish()}>{busy ? "发布中" : "完成发布"}</Button>
             <a className={buttonVariants({ variant: "outline" })} href={`/${userId}`}>回到主页</a>
           </>
         )}
