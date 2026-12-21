@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Search, X } from "lucide-react";
+import { Check, Copy, Eye, EyeOff, Search, X } from "lucide-react";
 import { SkillCategoryNav, catalogHref } from "@/components/skill-category-nav";
 import { SkillCopyButton } from "@/components/skill-copy-button";
 import { SkillView } from "@/components/skill-view";
@@ -153,23 +153,117 @@ function LoginPage() {
   );
 }
 
+const profileSkillLimit = 3;
+
 function ProfilePage({ userId }: { userId: string }) {
   const session = useSession();
-  if (session.status === "loading") return <p className="font-bold">加载中</p>;
   const owner = session.account?.user_id === userId;
+  const [skills, setSkills] = useState<SkillSummary[]>([]);
+  const [token, setToken] = useState("");
+  const [error, setError] = useState("");
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!owner) return;
+    let cancelled = false;
+    void Promise.all([fetchSkills(), fetchToken()])
+      .then(([skillResult, tokenResult]) => {
+        if (cancelled) return;
+        setSkills(recentSkills(skillResult.skills, profileSkillLimit));
+        setToken(tokenResult.token);
+        setReady(true);
+      })
+      .catch((caught) => {
+        if (cancelled) return;
+        setError(caught instanceof Error ? caught.message : "加载失败");
+        setReady(true);
+      });
+    return () => { cancelled = true; };
+  }, [owner]);
+
+  if (session.status === "loading") return <p className="font-bold">加载中</p>;
   return (
-    <PageHead
-      userId={userId}
-      title={owner ? session.account?.nickname || userId : userId}
-      actions={(
+    <div className="space-y-6">
+      <PageHead
+        userId={userId}
+        title={owner ? session.account?.nickname || userId : userId}
+        actions={(
+          <>
+            <a className={buttonVariants()} href={`/${userId}/skills`}>技能</a>
+            {owner && <a className={buttonVariants({ variant: "outline" })} href={`/${userId}/token`}>令牌</a>}
+            {owner && <Button variant="outline" onClick={() => void logoutAccount().then(() => { window.location.href = "/login"; })}>退出</Button>}
+          </>
+        )}
+      />
+      {owner && (
         <>
-          <a className={buttonVariants()} href={`/${userId}/skills`}>技能</a>
-          {owner && <a className={buttonVariants({ variant: "outline" })} href={`/${userId}/token`}>令牌</a>}
-          {owner && <Button variant="outline" onClick={() => void logoutAccount().then(() => { window.location.href = "/login"; })}>退出</Button>}
+          {error && <ErrorText>{error}</ErrorText>}
+          <ProfileSkills userId={userId} skills={skills} token={token} ready={ready} onCopyError={setError} />
+          <ProfileToken userId={userId} token={token} />
         </>
       )}
-    />
+    </div>
   );
+}
+
+function ProfileSkills({ userId, skills, token, ready, onCopyError }: { userId: string; skills: SkillSummary[]; token: string; ready: boolean; onCopyError: (message: string) => void }) {
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black uppercase">技能</h2>
+          <p className="text-sm text-muted-foreground">最近编辑过的 {profileSkillLimit} 个技能。</p>
+        </div>
+        <a className={buttonVariants({ variant: "outline", size: "sm" })} href={`/${userId}/skills`}>查看更多</a>
+      </div>
+      {!ready || skills.length === 0 ? (
+        <p className="border-3 border-foreground bg-card p-6 shadow-[4px_4px_0px_hsl(var(--shadow-color))]">{ready ? "还没有 Skill。" : "加载中"}</p>
+      ) : (
+        <div className="grid gap-6">
+          {skills.map((skill) => (
+            <AccountSkillCard key={skill.name} userId={userId} skill={skill} token={token} categoryHref={catalogHref(`/${userId}/skills`, 1, skill.category_id)} onCopyError={onCopyError} />
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ProfileToken({ userId, token }: { userId: string; token: string }) {
+  const [visible, setVisible] = useState(false);
+  const [copied, setCopied] = useState(false);
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black uppercase">令牌</h2>
+          <p className="text-sm text-muted-foreground">通过令牌访问账号下的全部私有技能。</p>
+        </div>
+        <a className={buttonVariants({ variant: "outline", size: "sm" })} href={`/${userId}/token`}>管理令牌</a>
+      </div>
+      <div className="flex flex-col gap-3 border-3 border-foreground bg-background p-4 shadow-[4px_4px_0px_hsl(var(--shadow-color))] md:flex-row md:items-center">
+        <p className="min-w-0 flex-1 break-all font-mono text-sm">{token ? (visible ? token : maskToken(token)) : "加载中"}</p>
+        <div className="flex shrink-0 gap-3">
+          <Button variant="outline" size="icon" aria-label={visible ? "隐藏令牌" : "查看令牌"} aria-pressed={visible} disabled={!token} onClick={() => setVisible((value) => !value)}>
+            {visible ? <EyeOff /> : <Eye />}
+          </Button>
+          <Button variant="outline" disabled={!token} onClick={() => void copyText(token).then(() => setCopied(true))}>
+            {copied ? <Check /> : <Copy />}
+            {copied ? "已复制" : "复制"}
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function recentSkills(skills: SkillSummary[], limit: number) {
+  return [...skills].sort((left, right) => Date.parse(right.updated_at) - Date.parse(left.updated_at) || left.name.localeCompare(right.name)).slice(0, limit);
+}
+
+function maskToken(token: string) {
+  if (token.length <= 8) return "•".repeat(Math.max(token.length, 8));
+  return `${token.slice(0, 4)}${"•".repeat(Math.min(token.length - 8, 16))}${token.slice(-4)}`;
 }
 
 function TokenPage({ userId }: { userId: string }) {
@@ -268,19 +362,6 @@ function SkillListPage({ userId }: { userId: string }) {
     return terms.every((term) => text.includes(term));
   }) : [];
 
-  function installURL(skill: SkillSummary) {
-    const page = `${window.location.origin}/${userId}/skills/${skill.name}`;
-    return skill.visibility === "private" ? `${page}/g/${token}` : page;
-  }
-
-  async function copySkill(skill: SkillSummary, value: string) {
-    if (skill.visibility === "private" && !token) {
-      setError("令牌还没加载");
-      return false;
-    }
-    await copyText(value);
-  }
-
   return (
     <div className="space-y-6">
       <PageHead userId={userId} items={[{ label: "技能" }]} title="技能" actions={<a className={buttonVariants()} href={`/${userId}/skills/new`}>新建 Skill</a>} />
@@ -301,29 +382,7 @@ function SkillListPage({ userId }: { userId: string }) {
         </div>
       ) : filtered.length === 0 ? <p className="border-3 border-foreground bg-card p-6 shadow-[4px_4px_0px_hsl(var(--shadow-color))]">{skills.length === 0 ? "还没有 Skill。" : "没有找到匹配的技能。"}</p> : (
         <div className="grid gap-6">
-          {filtered.map((skill) => (
-            <Card key={skill.name}>
-              <div className="flex flex-col gap-5 p-5 md:flex-row md:items-center md:justify-between md:p-6">
-                <div className="min-w-0 space-y-3">
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                    <CardTitle className="min-w-0 normal-case leading-snug">
-                      <a className="hover:underline" href={`/${userId}/skills/${skill.name}`}>{skill.display_name || skill.name}</a>
-                    </CardTitle>
-                    {categoryLabel(skill.category_id, skill.category_label) && <a href={catalogHref(pathname, 1, skill.category_id, query)} className={badgeVariants({ variant: "outline" })}>{categoryLabel(skill.category_id, skill.category_label)}</a>}
-                    <Tag>{skill.visibility === "public" ? "公开" : "私有"}</Tag>
-                    <Tag>{shortHash(skill.current_content_hash)}</Tag>
-                    <Tag>{formatTime(skill.updated_at)}</Tag>
-                    {skill.dirty && <Tag draft>草稿</Tag>}
-                  </div>
-                  <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">{skill.description || skill.name}</p>
-                </div>
-                <div className="flex shrink-0 flex-wrap gap-3">
-                  <SkillCopyButton size="sm" url={installURL(skill)} onCopy={(value) => copySkill(skill, value)} />
-                  <a className={buttonVariants({ variant: "outline", size: "sm" })} href={`/${userId}/skills/${skill.name}/edit`}>编辑</a>
-                </div>
-              </div>
-            </Card>
-          ))}
+          {filtered.map((skill) => <AccountSkillCard key={skill.name} userId={userId} skill={skill} token={token} categoryHref={catalogHref(pathname, 1, skill.category_id, query)} onCopyError={setError} />)}
         </div>
       )}
     </div>
@@ -394,6 +453,40 @@ function NewSkillPage({ userId }: { userId: string }) {
 function categoryLabel(id: string, label: string) {
   if (!id || !label || id === "未分类" || label === "未分类") return "";
   return label;
+}
+
+function AccountSkillCard({ userId, skill, token, categoryHref, onCopyError }: { userId: string; skill: SkillSummary; token: string; categoryHref: string; onCopyError: (message: string) => void }) {
+  const label = categoryLabel(skill.category_id, skill.category_label);
+  async function copySkill(value: string) {
+    if (skill.visibility === "private" && !token) {
+      onCopyError("令牌还没加载");
+      return false;
+    }
+    await copyText(value);
+  }
+  return (
+    <Card>
+      <div className="flex flex-col gap-5 p-5 md:flex-row md:items-center md:justify-between md:p-6">
+        <div className="min-w-0 space-y-3">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <CardTitle className="min-w-0 normal-case leading-snug">
+              <a className="hover:underline" href={`/${userId}/skills/${skill.name}`}>{skill.display_name || skill.name}</a>
+            </CardTitle>
+            {label && <a href={categoryHref} className={badgeVariants({ variant: "outline" })}>{label}</a>}
+            <Tag>{skill.visibility === "public" ? "公开" : "私有"}</Tag>
+            <Tag>{shortHash(skill.current_content_hash)}</Tag>
+            <Tag>{formatTime(skill.updated_at)}</Tag>
+            {skill.dirty && <Tag draft>草稿</Tag>}
+          </div>
+          <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">{skill.description || skill.name}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-3">
+          <SkillCopyButton size="sm" url={accountInstallURL(userId, skill.name, skill.visibility, token)} onCopy={copySkill} />
+          <a className={buttonVariants({ variant: "outline", size: "sm" })} href={`/${userId}/skills/${skill.name}/edit`}>编辑</a>
+        </div>
+      </div>
+    </Card>
+  );
 }
 
 function accountInstallURL(userId: string, name: string, visibility: string, token: string) {
