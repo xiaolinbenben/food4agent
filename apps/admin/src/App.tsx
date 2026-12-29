@@ -1,18 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { App as AntApp, Button, Card, ConfigProvider, Form, Input, Layout, Typography, theme } from "antd";
-import { AppstoreOutlined } from "@ant-design/icons";
+import { AppstoreOutlined, SettingOutlined } from "@ant-design/icons";
 import { ProLayout } from "@ant-design/pro-components";
 import { fetchSession, login, logout } from "./lib/api";
 import OverviewPage from "./pages/OverviewPage";
+import SettingsPage from "./pages/SettingsPage";
 
 export default function App() {
   const [ready, setReady] = useState(false);
   const [username, setUsername] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [path, setPath] = useState(() => window.location.pathname === "/admin" ? "/admin/" : window.location.pathname);
   const routes = useMemo(() => ({
     path: "/admin",
-    routes: [{ path: "/admin/", name: "项目概览", icon: <AppstoreOutlined /> }],
+    routes: [
+      { path: "/admin/", name: "项目概览", icon: <AppstoreOutlined /> },
+      { path: "/admin/settings", name: "系统配置", icon: <SettingOutlined /> },
+    ],
   }), []);
 
   useEffect(() => {
@@ -20,6 +25,12 @@ export default function App() {
       .then((result) => setUsername(result.data.username))
       .catch(() => setUsername(""))
       .finally(() => setReady(true));
+  }, []);
+
+  useEffect(() => {
+    const onPopState = () => setPath(window.location.pathname);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
   }, []);
 
   const signIn = async (values: { username: string; password: string }) => {
@@ -40,6 +51,13 @@ export default function App() {
     setUsername("");
   };
 
+  const navigate = (nextPath: string) => {
+    window.history.pushState({}, "", nextPath);
+    setPath(nextPath);
+  };
+
+  const page = path === "/admin/settings" ? <SettingsPage /> : <OverviewPage username={username} />;
+
   return (
     <ConfigProvider button={{ autoInsertSpace: false }} theme={{ algorithm: theme.defaultAlgorithm, token: { colorPrimary: "#1677ff", borderRadius: 6 } }}>
       <AntApp>
@@ -48,22 +66,22 @@ export default function App() {
             title="food4agent"
             logo={false}
             route={routes}
-            location={{ pathname: window.location.pathname }}
+            location={{ pathname: path }}
             fixSiderbar
-            menuItemRender={(item, dom) => <a href={item.path}>{dom}</a>}
+            menuItemRender={(item, dom) => <a href={item.path} onClick={(event) => { event.preventDefault(); navigate(item.path ?? "/admin/"); }}>{dom}</a>}
             headerTitleRender={(logo, title) => <span className="header-title">{logo}{title}</span>}
             actionsRender={() => [
               <Button key="logout" type="text" onClick={() => void signOut()}>退出</Button>,
             ]}
           >
             <Layout.Content className="admin-content">
-              <OverviewPage username={username} />
+              {page}
             </Layout.Content>
           </ProLayout>
         ) : (
           <main className="login-page">
-            <Card className="login-card" title="参观管理端">
-              <Typography.Paragraph type="secondary">账号和密码写在首页上，这里不能修改。</Typography.Paragraph>
+            <Card className="login-card" title="food4agent 管理后台">
+              <Typography.Paragraph type="secondary">登录后可查看注册用户并维护系统键值配置。</Typography.Paragraph>
               <Form layout="vertical" onFinish={(values) => void signIn(values)} requiredMark={false}>
                 <Form.Item label="账号" name="username" rules={[{ required: true, message: "请填写账号" }]}>
                   <Input autoComplete="username" />

@@ -18,9 +18,9 @@ const (
 )
 
 var reservedHandles = map[string]struct{}{
-	"skills": {}, "registry": {}, "console": {}, "api": {}, "docs": {},
+	"skills": {}, "registry": {}, "console": {}, "api": {}, "backend-api": {}, "docs": {},
 	"assets": {}, "static": {}, "login": {}, "settings": {},
-	"admin": {}, "mcp": {}, "healthz": {}, "skill": {},
+	"admin": {}, "wiki": {}, "healthz": {}, "skill": {},
 }
 
 // ValidSlug 要求 2 到 32 位，小写字母、数字和短横线，且不能以短横线开头或结尾。

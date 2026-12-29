@@ -10,6 +10,7 @@ import (
 	"food4agent/apps/server/internal/config"
 	"food4agent/apps/server/internal/middleware"
 	"food4agent/apps/server/internal/response"
+	"food4agent/apps/server/internal/store"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -28,10 +29,13 @@ func New(cfg config.Config, db *gorm.DB, webFS fs.FS) *gin.Engine {
 	engine.GET("/healthz", func(c *gin.Context) {
 		response.OK(c, gin.H{"status": "ok"})
 	})
-	registerWoodfishRoutes(engine, db)
-	registerAdminRoutes(engine, cfg.EncryptionKey)
+	backend := engine.Group("/backend-api")
+	settings := store.NewSettingStore(db)
+	registerAdminRoutes(backend, cfg.EncryptionKey, db)
 	api := newAPI(cfg, db)
-	registerAccountRoutes(engine, api)
+	registerAccountRoutes(backend, api)
+	engine.GET("/api", func(c *gin.Context) { serveFrontend(c, webFS) })
+	registerAgentRoutes(engine.Group("/api"), webFS, settings)
 	engine.GET("/skill/:name", func(c *gin.Context) {
 		name := strings.ToLower(strings.TrimSpace(c.Param("name")))
 		if !skillSlug(name) {
@@ -44,7 +48,8 @@ func New(cfg config.Config, db *gorm.DB, webFS fs.FS) *gin.Engine {
 		response.Error(c, http.StatusMethodNotAllowed, "请求方法不支持")
 	})
 	engine.NoRoute(func(c *gin.Context) {
-		if strings.HasPrefix(c.Request.URL.Path, "/api") {
+		p := c.Request.URL.Path
+		if p == "/backend-api" || strings.HasPrefix(p, "/backend-api/") || strings.HasPrefix(p, "/api/") {
 			response.Error(c, http.StatusNotFound, "接口不存在")
 			return
 		}
@@ -61,6 +66,15 @@ func serveFrontend(c *gin.Context, webFS fs.FS) {
 	fsPrefix, urlPrefix := frontendTarget(c.Request.URL.Path)
 	relative := strings.TrimPrefix(c.Request.URL.Path, urlPrefix)
 	name := strings.TrimPrefix(relative, "/")
+	wiki := fsPrefix == "public" && (name == "wiki" || strings.HasPrefix(name, "wiki/"))
+	if wiki {
+		route := strings.TrimSuffix(strings.TrimSuffix(name, "/index.html"), "/")
+		if !fs.ValidPath(route) || strings.Count(route, "/") > 1 {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		name = route + "/index.html"
+	}
 	if name == "" || (strings.HasPrefix(name, ".") && !strings.HasPrefix(name, ".well-known/")) {
 		name = "index.html"
 	}
@@ -70,7 +84,7 @@ func serveFrontend(c *gin.Context, webFS fs.FS) {
 	registry := strings.HasPrefix(name, "registry/")
 	wellKnown := strings.HasPrefix(name, ".well-known/") || strings.Contains(name, "/.well-known/")
 	if err != nil || info.IsDir() {
-		if registry || wellKnown {
+		if registry || wellKnown || wiki {
 			c.String(http.StatusNotFound, "not found")
 			return
 		}
@@ -84,8 +98,8 @@ func serveFrontend(c *gin.Context, webFS fs.FS) {
 		return
 	}
 
-	// registry 地址不带内容哈希，必须每次校验，避免客户端拿到旧版本。
-	if name == "index.html" || registry || wellKnown {
+	// 这些地址不带内容哈希，必须每次校验，避免客户端拿到旧版本。
+	if name == "index.html" || registry || wellKnown || wiki {
 		c.Header("Cache-Control", "no-cache")
 	} else {
 		c.Header("Cache-Control", "public, max-age=31536000, immutable")

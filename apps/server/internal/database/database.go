@@ -73,8 +73,8 @@ func Migrate(db *gorm.DB) error {
 		return err
 	}
 	if err := db.AutoMigrate(
-		&model.Counter{},
 		&model.Account{},
+		&model.SystemSetting{},
 		&model.Skill{},
 		&model.SkillDraft{},
 		&model.SkillVersion{},
@@ -83,8 +83,21 @@ func Migrate(db *gorm.DB) error {
 	); err != nil {
 		return err
 	}
-	var row model.Counter
-	return db.Where(model.Counter{Name: model.WoodfishName}).Attrs(model.Counter{Count: 0}).FirstOrCreate(&row).Error
+	// The counter feature was removed. Clean up its legacy table during the
+	// next migration so old installations do not retain unused data.
+	if db.Migrator().HasTable("counters") {
+		if err := db.Migrator().DropTable("counters"); err != nil {
+			return err
+		}
+	}
+	for _, setting := range model.DefaultSystemSettings {
+		if err := db.Where(model.SystemSetting{Key: setting.Key}).Attrs(model.SystemSetting{
+			Value: setting.Value, Description: setting.Description, IsSecret: setting.IsSecret,
+		}).FirstOrCreate(&model.SystemSetting{}).Error; err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func Close(db *gorm.DB) error {

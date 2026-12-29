@@ -4,7 +4,7 @@
 
 ## 受众
 
-- food4agent 给 Agent 提供 skill 和 MCP。
+- food4agent 为 Agent 提供技能、Agent API 和 Wiki 知识库。
 - 文档、示例和站点不针对某一个 Agent 来写。
 - 不写某个 Agent 的私有目录、私有配置或专有命令。
 
@@ -18,12 +18,6 @@
 - 再次安装前删除已有同名目录。
 - 目录名只用小写字母、数字和短横线，并且等于 `SKILL.md` 的 `name`。
 
-## MCP
-
-- MCP 由 Agent 以 stdio 启动 `server.py`。
-- 工作目录是本机仓库里的 `mcp/<name>`。
-- 不写入某个 Agent 的私有配置。
-
 ## 文档
 
 - 长期规则只写在 `DECISION.md`。
@@ -31,14 +25,16 @@
 
 ## 站点
 
-- 公共站点用 `/skills` 列出收录的全部技能，用 `/mcp` 列出收录的 MCP。
+- 公共站点用 `/skills` 列出收录的全部技能。
 - 单个技能的网站地址是 `https://food4agent.com/skills/<name>`。
 - 技能主分类统一维护在 `skills/categories.json`，按实际用途归类，每个技能恰好属于一个分类。
 - 新增、删除或重命名技能时同步分类清单，构建拒绝遗漏、重复归类和不存在的技能引用。
 - 技能分类通过 `/skills?category=<id>` 筛选，搜索词使用 `q` 参数匹配技能名称和简介；分页保留分类与搜索词，切换分类或提交搜索回到第一页。
-- 技能集合用复数路径。MCP 目录用 `/mcp`。
-- 首页只链到这两类内容和安装方式。
-- 公共页面不放与技能和 MCP 无关的演示。
+- 技能集合用复数路径。
+- 平台内部账号、技能和管理接口统一使用 `/backend-api/*`，公开给 Agent 的工具接口统一使用 `/api/*`。
+- `/wiki` 是 Wiki 首页，展示已收录的条目并链接到各篇文章。
+- 每篇 GEO 内容使用独立且稳定的地址 `/wiki/<slug>`，其中 `<slug>` 是文章的唯一标识，每个地址只展示一篇文章。
+- Wiki 首页的条目链接和文章页的正文直接包含在 HTML 中，无需登录或执行 JavaScript 即可检索和引用。
 
 ## 技能分发
 
@@ -61,7 +57,7 @@
 - 个人主页是 `https://food4agent.com/<user-id>`，也是这个账号的控制台。
 - 个人主页管理访问令牌。技能列表在 `https://food4agent.com/<user-id>/skills`。
 - 不使用单独的控制台域名。
-- `skills`、`registry`、`api`、`admin`、`mcp`、`login` 这类系统路径不能注册为用户 ID。
+- `skills`、`registry`、`api`、`admin`、`wiki`、`login` 这类系统路径不能注册为用户 ID。
 
 ## 账号技能
 

@@ -44,22 +44,12 @@ func TestMigrateAndReadBack(t *testing.T) {
 		t.Fatalf("max open connections = %d, want 1", sqlDB.Stats().MaxOpenConnections)
 	}
 
-	var row model.Counter
-	if err := db.Where("name = ?", model.WoodfishName).First(&row).Error; err != nil {
+	var setting model.SystemSetting
+	if err := db.Where("key = ?", "mail.smtp_address").First(&setting).Error; err != nil {
 		t.Fatal(err)
 	}
-	if row.Count != 0 {
-		t.Fatalf("count = %d, want 0", row.Count)
-	}
-	if err := db.Model(&row).Update("count", int64(3)).Error; err != nil {
-		t.Fatal(err)
-	}
-	var got model.Counter
-	if err := db.First(&got, row.ID).Error; err != nil {
-		t.Fatal(err)
-	}
-	if got.Count != 3 {
-		t.Fatalf("count = %d, want 3", got.Count)
+	if setting.Description == "" {
+		t.Fatal("default system setting was not seeded")
 	}
 }
 

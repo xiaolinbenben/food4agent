@@ -14,25 +14,25 @@ import (
 
 const accountCookie = "account_session"
 
-func registerAccountRoutes(engine *gin.Engine, api *API) {
-	engine.POST("/api/accounts/register", api.register)
-	engine.POST("/api/accounts/login", api.login)
-	engine.POST("/api/accounts/logout", api.logout)
-	engine.GET("/api/accounts/session", api.session)
-	engine.GET("/api/skills", api.listSkills)
-	engine.POST("/api/skills", api.createSkill)
-	engine.GET("/api/skills/:name", api.skillDetail)
-	engine.PATCH("/api/skills/:name", api.updateSkill)
-	engine.DELETE("/api/skills/:name", api.deleteSkill)
-	engine.POST("/api/skills/:name/draft", api.saveDraft)
-	engine.POST("/api/skills/:name/upload", api.uploadSkill)
-	engine.POST("/api/skills/:name/publish", api.publishSkill)
-	engine.GET("/api/skills/:name/versions", api.skillVersions)
-	engine.POST("/api/skills/:name/rollback", api.rollbackSkill)
-	engine.GET("/api/token", api.token)
-	engine.POST("/api/token/reset", api.resetToken)
-	engine.GET("/api/installations", api.listInstallations)
-	engine.POST("/api/installations", api.saveInstallation)
+func registerAccountRoutes(engine *gin.RouterGroup, api *API) {
+	engine.POST("/accounts/register", api.register)
+	engine.POST("/accounts/login", api.login)
+	engine.POST("/accounts/logout", api.logout)
+	engine.GET("/accounts/session", api.session)
+	engine.GET("/skills", api.listSkills)
+	engine.POST("/skills", api.createSkill)
+	engine.GET("/skills/:name", api.skillDetail)
+	engine.PATCH("/skills/:name", api.updateSkill)
+	engine.DELETE("/skills/:name", api.deleteSkill)
+	engine.POST("/skills/:name/draft", api.saveDraft)
+	engine.POST("/skills/:name/upload", api.uploadSkill)
+	engine.POST("/skills/:name/publish", api.publishSkill)
+	engine.GET("/skills/:name/versions", api.skillVersions)
+	engine.POST("/skills/:name/rollback", api.rollbackSkill)
+	engine.GET("/token", api.token)
+	engine.POST("/token/reset", api.resetToken)
+	engine.GET("/installations", api.listInstallations)
+	engine.POST("/installations", api.saveInstallation)
 }
 
 func (a *API) register(c *gin.Context) {

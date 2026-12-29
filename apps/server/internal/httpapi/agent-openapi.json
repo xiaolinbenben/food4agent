@@ -1,0 +1,50 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "food4agent Agent API", "version": "1.0.0", "description": "成功时读取 JSON 中的 data。失败时 success 为 false，message 包含原因。" },
+  "servers": [{ "url": "https://food4agent.com" }],
+  "paths": {
+    "/api/search": {
+      "get": {
+        "operationId": "searchPublicSkills",
+        "summary": "按名称和简介搜索公共技能，多个关键词用空格分隔",
+        "parameters": [
+          { "name": "q", "in": "query", "required": true, "schema": { "type": "string", "minLength": 1, "maxLength": 100 } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 20, "default": 5 } }
+        ],
+        "responses": { "200": { "description": "data.total 为匹配总数，data.items 包含 name、summary 和 url。" } }
+      }
+    },
+    "/api/resize": {
+      "post": {
+        "operationId": "resizeImage",
+        "summary": "等比缩小图片，最大 5 MiB、1200 万像素、单边最多 16384 像素",
+        "parameters": [{ "name": "size", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1600, "default": 800 } }],
+        "requestBody": { "required": true, "content": { "image/png": {}, "image/jpeg": {} } },
+        "responses": { "200": { "description": "data.width、data.height 和 Base64 编码的 PNG 图片 data.png_base64。" } }
+      }
+    },
+    "/api/email": {
+      "post": {
+        "operationId": "composeEmail",
+        "summary": "默认生成邮件草稿，明确设置 send=true 且完成发件配置后发送到请求指定的邮箱",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": {
+            "type": "object", "additionalProperties": false, "required": ["to", "subject", "body"],
+            "properties": {
+              "to": { "type": "string", "format": "email" },
+              "subject": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "send": { "type": "boolean", "default": false, "description": "true 时使用管理端配置的 SMTP 发件参数发送。" }
+            }
+          } } }
+        },
+        "responses": {
+          "200": { "description": "草稿返回 data.sent=false 和 data.mailto。邮件服务器确认接收后返回 data.sent=true。" },
+          "503": { "description": "未配置投递" }
+        }
+      }
+    }
+  },
+  "components": {}
+}

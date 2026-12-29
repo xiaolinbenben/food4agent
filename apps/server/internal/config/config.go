@@ -7,7 +7,14 @@ import (
 	"strings"
 )
 
+type MailConfig struct {
+	Address, Username, Password, From string
+}
+
 type Config struct {
+	// Mail is kept for callers that construct Config values directly. Runtime
+	// mail settings are read from the system_settings table instead.
+	Mail          MailConfig
 	Addr          string
 	DatabasePath  string
 	SkillRoot     string
@@ -25,6 +32,25 @@ func Load(addr string) (Config, error) {
 		SkillRoot:     SkillRoot(databasePath),
 		EncryptionKey: os.Getenv("ENCRYPTION_KEY"),
 	}, nil
+}
+
+// MailConfigFromValues converts database settings into the small set of SMTP
+// sender parameters needed by the Agent email endpoint.
+func MailConfigFromValues(values map[string]string) MailConfig {
+	lookup := func(keys ...string) string {
+		for _, key := range keys {
+			if value := strings.TrimSpace(values[key]); value != "" {
+				return value
+			}
+		}
+		return ""
+	}
+	return MailConfig{
+		Address:  lookup("mail.smtp_address", "smtp.address"),
+		Username: lookup("mail.smtp_username", "smtp.username"),
+		Password: lookup("mail.smtp_password", "smtp.password"),
+		From:     lookup("mail.from_address", "mail.from"),
+	}
 }
 
 // SkillRoot 和 SQLite 放在同一目录，避免再引入对象存储配置。

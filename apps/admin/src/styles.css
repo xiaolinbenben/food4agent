@@ -44,14 +44,6 @@ body {
   margin-top: 20px;
 }
 
-.woodfish-card {
-  margin-top: 16px;
-}
-
-.woodfish-count {
-  margin: 0;
-}
-
 .login-page {
   min-height: 100vh;
   display: grid;
@@ -70,5 +62,79 @@ body {
 
   .overview-heading {
     flex-direction: column;
+  }
+}
+
+.admin-page {
+  max-width: 1240px;
+  margin: 0 auto;
+}
+
+.page-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  margin-bottom: 24px;
+}
+
+.page-heading h2 {
+  margin: 8px 0;
+}
+
+.user-summary {
+  margin-bottom: 16px;
+  max-width: 280px;
+}
+
+.overview-stats {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) minmax(320px, 1fr);
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.overview-stats .user-summary,
+.overview-stats .status-card {
+  max-width: none;
+  margin: 0;
+}
+
+.table-card {
+  margin-bottom: 16px;
+}
+
+.table-card .ant-card-body {
+  padding-top: 0;
+}
+
+.user-summary .ant-statistic-content {
+  color: #1677ff;
+}
+
+.settings-note {
+  margin-bottom: 16px;
+  background: #eef6ff;
+}
+
+.setting-group .ant-card-head {
+  border-bottom: 1px solid #f0f0f0;
+}
+
+@media (max-width: 760px) {
+  .page-heading {
+    flex-direction: column;
+  }
+
+  .table-card .ant-card-extra {
+    width: 100%;
+  }
+
+  .table-card .ant-space-compact {
+    width: 100%;
+  }
+
+  .overview-stats {
+    grid-template-columns: 1fr;
   }
 }

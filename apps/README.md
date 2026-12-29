@@ -2,7 +2,7 @@
 
 全栈站点，架构与 [fullstack-app-template](https://github.com/xiaolinbenben/fullstack-app-template) 相同。命令在 `apps/` 目录里执行。
 
-公共首页介绍仓库里的技能和 MCP，并链到 `/skills` 和 `/mcp`。管理端仍是 `admin` / `admin123`，不在公共页面展示。
+公共首页提供公共技能、个人技能、Wiki 和 Agent API 介绍。管理端使用 `admin` / `admin123` 登录，不在公共页面展示。
 
 本地地址：
 
@@ -68,37 +68,54 @@ make admin-dev
 - Go 服务：`http://127.0.0.1:8888/`
 - 健康检查：`http://localhost:8888/healthz`
 
-两个 Vite 开发服务器都会将 `/api` 和 `/healthz` 通过同源代理转发到 `http://127.0.0.1:8888`，因此本地开发不需要给 Gin 添加 CORS 白名单，也不需要额外的前端 `.env` 文件。启动 Go 服务后，再分别运行 `make web-dev` 和 `make admin-dev` 即可。
+两个 Vite 开发服务器都会将 `/backend-api`、公开 `/api` 和 `/healthz` 通过同源代理转发到 `http://127.0.0.1:8888`，因此本地开发不需要给 Gin 添加 CORS 白名单，也不需要额外的前端 `.env` 文件。启动 Go 服务后，再分别运行 `make web-dev` 和 `make admin-dev` 即可。
+
+## Wiki 内容维护
+
+在 `web/wiki/index.html` 维护 [Wiki 首页](http://localhost:3000/wiki) 的特色条目、热门条目和申请收录链接。热门条目按编辑顺序展示。
+
+新增文章时，参考 `web/wiki/install-public-skills/index.html`，创建 `web/wiki/<slug>/index.html`，填写标题、摘要、正文和对应的 canonical 地址。在 Wiki 首页添加指向 `/wiki/<slug>` 的链接，例如 [安装公共技能](http://localhost:3000/wiki/install-public-skills)。构建时会自动发现文章目录。若开发服务已启动，新增目录后重启即可预览。
 
 ## API 规范
 
-当前提供：
+公开 Agent API：
+
+```text
+GET  /api/openapi.json
+GET  /api/search?q=<关键词>&limit=5
+POST /api/resize?size=800
+POST /api/email
+```
+
+内部接口：
 
 ```text
 GET  /healthz
-GET  /api/woodfish
-POST /api/woodfish
-POST /api/admin/login
-GET  /api/admin/session
-POST /api/admin/logout
-POST /api/accounts/register
-POST /api/accounts/login
-POST /api/accounts/logout
-GET  /api/accounts/session
-GET  /api/skills
-POST /api/skills
-GET  /api/skills/<name>
-PATCH /api/skills/<name>
-DELETE /api/skills/<name>
-POST /api/skills/<name>/draft
-POST /api/skills/<name>/upload
-POST /api/skills/<name>/publish
-GET  /api/skills/<name>/versions
-POST /api/skills/<name>/rollback
-GET  /api/token
-POST /api/token/reset
-GET  /api/installations
-POST /api/installations
+POST /backend-api/admin/login
+GET  /backend-api/admin/session
+POST /backend-api/admin/logout
+GET  /backend-api/admin/users
+GET  /backend-api/admin/settings
+POST /backend-api/admin/settings
+DELETE /backend-api/admin/settings/<key>
+POST /backend-api/accounts/register
+POST /backend-api/accounts/login
+POST /backend-api/accounts/logout
+GET  /backend-api/accounts/session
+GET  /backend-api/skills
+POST /backend-api/skills
+GET  /backend-api/skills/<name>
+PATCH /backend-api/skills/<name>
+DELETE /backend-api/skills/<name>
+POST /backend-api/skills/<name>/draft
+POST /backend-api/skills/<name>/upload
+POST /backend-api/skills/<name>/publish
+GET  /backend-api/skills/<name>/versions
+POST /backend-api/skills/<name>/rollback
+GET  /backend-api/token
+POST /backend-api/token/reset
+GET  /backend-api/installations
+POST /backend-api/installations
 GET  /registry/skills.json
 GET  /registry/skills/<name>/manifest.json
 GET  /registry/skills/<name>/<文件路径>
@@ -124,7 +141,7 @@ go run ./cmd/skill-sync -url http://127.0.0.1:8888/<user-id>/skills/<name>/g/<to
 
 本地文件和上次安装不一致时不会覆盖。确认后加 `-force`，原目录会先备份。
 
-`GET /api/woodfish` 返回木鱼被敲过的总次数，`POST /api/woodfish` 把次数加一。次数存在 SQLite 里。参观管理端的账号和密码写死为 `admin` / `admin123`，不在公共页面展示，也不能在页面里修改。
+管理端首页提供应用状态和注册用户目录，用户目录支持分页和搜索。系统配置以 SQLite 键值对保存。邮件发送只保存 SMTP 地址、用户名、密码和发件地址，收件地址、主题和正文由 Agent 请求传入。管理端的账号和密码写死为 `admin` / `admin123`，不在公共页面展示，也不能在页面里修改。
 
 响应统一为：
 
@@ -138,7 +155,7 @@ go run ./cmd/skill-sync -url http://127.0.0.1:8888/<user-id>/skills/<name>/g/<to
 }
 ```
 
-后续业务接口统一放在 `/api/*` 或 `/api/admin/*` 下，只允许使用 `GET` 和 `POST`。不得未经说明加入 `PATCH`、`PUT` 或 `DELETE`。业务接口必须通过后端的统一响应封装返回数据。
+内部业务接口统一放在 `/backend-api/*` 下，公开给 Agent 的工具接口放在 `/api/*` 下。业务接口必须通过后端的统一响应封装返回数据。
 
 ## 环境变量
 

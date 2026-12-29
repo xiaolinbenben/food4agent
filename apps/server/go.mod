@@ -6,6 +6,7 @@ require (
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
 	golang.org/x/crypto v0.41.0
+	golang.org/x/image v0.25.0
 	gorm.io/gorm v1.31.2
 )
 

@@ -43,18 +43,18 @@ export type SkillVersion = {
 type Envelope<T> = { success: boolean; message: string; data: T };
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(path, { ...init, credentials: "same-origin" });
+  const response = await fetch(`/backend-api${path}`, { ...init, credentials: "same-origin" });
   const payload = (await response.json()) as Envelope<T>;
   if (!response.ok || !payload.success) throw new ApiError(payload.message || "请求失败", response.status);
   return payload.data;
 }
 
 export function fetchSession(): Promise<Account> {
-  return request("/api/accounts/session");
+  return request("/accounts/session");
 }
 
 export function registerAccount(userId: string, nickname: string, password: string): Promise<Account> {
-  return request("/api/accounts/register", {
+  return request("/accounts/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ user_id: userId, nickname, password }),
@@ -62,7 +62,7 @@ export function registerAccount(userId: string, nickname: string, password: stri
 }
 
 export function loginAccount(userId: string, password: string): Promise<Account> {
-  return request("/api/accounts/login", {
+  return request("/accounts/login", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ user_id: userId, password }),
@@ -70,19 +70,19 @@ export function loginAccount(userId: string, password: string): Promise<Account>
 }
 
 export function logoutAccount(): Promise<Record<string, never>> {
-  return request("/api/accounts/logout", { method: "POST" });
+  return request("/accounts/logout", { method: "POST" });
 }
 
 export function fetchSkills(): Promise<{ skills: SkillSummary[] }> {
-  return request("/api/skills");
+  return request("/skills");
 }
 
 export function fetchSkill(name: string, token = ""): Promise<SkillDetail> {
-  return request(`/api/skills/${name}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
+  return request(`/skills/${name}`, token ? { headers: { Authorization: `Bearer ${token}` } } : undefined);
 }
 
 export function updateSkill(name: string, input: { display_name: string; description: string; category: string; visibility: string }): Promise<SkillDetail> {
-  return request(`/api/skills/${name}`, {
+  return request(`/skills/${name}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -90,7 +90,7 @@ export function updateSkill(name: string, input: { display_name: string; descrip
 }
 
 export function deleteSkill(name: string): Promise<Record<string, never>> {
-  return request(`/api/skills/${name}`, { method: "DELETE" });
+  return request(`/skills/${name}`, { method: "DELETE" });
 }
 
 export function createSkill(input: { name: string; display_name: string; description: string; visibility: string; file?: File }): Promise<SkillDetail> {
@@ -101,9 +101,9 @@ export function createSkill(input: { name: string; display_name: string; descrip
     body.set("description", input.description);
     body.set("visibility", input.visibility);
     body.set("file", input.file);
-    return request("/api/skills", { method: "POST", body });
+    return request("/skills", { method: "POST", body });
   }
-  return request("/api/skills", {
+  return request("/skills", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
@@ -111,7 +111,7 @@ export function createSkill(input: { name: string; display_name: string; descrip
 }
 
 export function saveDraft(name: string, files: SkillFile[]): Promise<SkillDetail> {
-  return request(`/api/skills/${name}/draft`, {
+  return request(`/skills/${name}/draft`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -123,11 +123,11 @@ export function saveDraft(name: string, files: SkillFile[]): Promise<SkillDetail
 export function uploadZip(name: string, file: File): Promise<SkillDetail> {
   const body = new FormData();
   body.set("file", file);
-  return request(`/api/skills/${name}/upload`, { method: "POST", body });
+  return request(`/skills/${name}/upload`, { method: "POST", body });
 }
 
 export function publishSkill(name: string, changelog: string): Promise<SkillVersion> {
-  return request(`/api/skills/${name}/publish`, {
+  return request(`/skills/${name}/publish`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ changelog }),
@@ -135,11 +135,11 @@ export function publishSkill(name: string, changelog: string): Promise<SkillVers
 }
 
 export function fetchVersions(name: string): Promise<{ versions: SkillVersion[] }> {
-  return request(`/api/skills/${name}/versions`);
+  return request(`/skills/${name}/versions`);
 }
 
 export function rollbackSkill(name: string, contentHash: string): Promise<SkillDetail> {
-  return request(`/api/skills/${name}/rollback`, {
+  return request(`/skills/${name}/rollback`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ content_hash: contentHash }),
@@ -147,11 +147,11 @@ export function rollbackSkill(name: string, contentHash: string): Promise<SkillD
 }
 
 export function fetchToken(): Promise<{ token: string }> {
-  return request("/api/token");
+  return request("/token");
 }
 
 export function resetToken(): Promise<{ token: string }> {
-  return request("/api/token/reset", { method: "POST" });
+  return request("/token/reset", { method: "POST" });
 }
 
 export type PublicManifest = {

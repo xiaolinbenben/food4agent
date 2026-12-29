@@ -1,16 +1,17 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Search, X } from "lucide-react";
+import { Search, X } from "lucide-react";
+import { AgentAPI, Command } from "@/components/agent-api";
 import { SkillCategoryNav, catalogHref } from "@/components/skill-category-nav";
 import { SkillCopyButton } from "@/components/skill-copy-button";
 import { SkillView } from "@/components/skill-view";
-import { Button, buttonVariants } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { badgeVariants } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { FAQAccordion } from "@/components/blocks/faq-section";
 import { FooterSimple } from "@/components/blocks/footer-section";
 import { HeroCentered } from "@/components/blocks/hero-section";
 import { BrandLogo, SiteHeader, siteNavLinks } from "@/components/brand-logo";
-import { categories, githubMcpUrl, mcps, repoUrl, siteOrigin, siteSkillUrl, skills, type SkillEntry } from "@/catalog";
+import { categories, repoUrl, siteOrigin, siteSkillUrl, skills, type SkillEntry } from "@/catalog";
 import { ConsoleApp } from "@/console/ConsoleApp";
 import { parseConsolePath } from "@/console/paths";
 import { accountHomeHref, followAccountHome, useSession } from "@/console/session";
@@ -38,23 +39,17 @@ function PublicSite() {
   const path = currentPath();
   const skillName = skillNameFromPath(path);
   const skill = skills.find((item) => item.name === skillName) ?? null;
-  const [copied, setCopied] = useState("");
 
   useEffect(() => {
     const titles: Record<string, string> = {
       "/": "food4agent · AI Agent 资源平台",
       "/skills": "food4agent · 全部技能",
-      "/mcp": "food4agent · 全部 MCP",
+      "/api": "food4agent · Agent API",
     };
     document.title = skill ? `food4agent · ${skill.name}` : (titles[path] ?? "food4agent");
   }, [path, skill]);
 
-  async function copyText(key: string, value: string) {
-    await navigator.clipboard.writeText(value);
-    setCopied(key);
-  }
-
-  const known = path === "/" || path === "/skills" || path === "/mcp" || skill !== null;
+  const known = path === "/" || path === "/api" || path === "/skills" || skill !== null;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -62,8 +57,8 @@ function PublicSite() {
       <main>
         {path === "/" && <Home />}
         {path === "/skills" && <SkillCatalog />}
+        {path === "/api" && <AgentAPI />}
         {skill && <SkillPage skill={skill} />}
-        {path === "/mcp" && <McpCatalog copied={copied} onCopy={copyText} />}
         {!known && <Missing />}
       </main>
     </div>
@@ -79,7 +74,7 @@ function Home() {
       <HeroCentered
         title="AI Agent"
         titleHighlight="资源平台"
-        description="技能、工具和接口。"
+        description="查找和托管技能，查阅 Wiki，调用 Agent API。"
         primaryAction={{ label: "查看技能", href: "/skills" }}
         secondaryAction={{ label: "我的主页", href: homeHref, onClick: openHome }}
       />
@@ -87,88 +82,84 @@ function Home() {
       <section className="px-4 pb-8 md:px-8">
         <div className="mx-auto grid w-full max-w-[1440px] gap-6 md:grid-cols-2 xl:grid-cols-4">
           <Card interactive>
-            <a href="/skills" className="block">
+            <a href="/skills" className="block h-full">
               <CardHeader>
                 <CardDescription>/skills</CardDescription>
-                <CardTitle>公共技能</CardTitle>
+                <CardTitle>查找公共技能</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-muted-foreground">共 {skills.length} 个收录技能。</p>
+                <p className="text-muted-foreground">按分类或关键词查找 {skills.length} 个技能，复制命令即可安装。</p>
               </CardContent>
             </a>
           </Card>
           <Card interactive>
-            <a href={homeHref} className="block" onClick={openHome}>
+            <a href={homeHref} className="block h-full" onClick={openHome}>
               <CardHeader>
                 <CardDescription>/你的 ID</CardDescription>
-                <CardTitle>个人技能</CardTitle>
+                <CardTitle>个人技能托管</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-muted-foreground">放在你的主页。可以公开，也可以私有。</p>
+                <p className="text-muted-foreground">可公开或私有。先存草稿再发布，保留最近 10 个版本。</p>
               </CardContent>
             </a>
           </Card>
           <Card interactive>
-            <a href="/mcp" className="block">
+            <a href="/api" className="block h-full">
               <CardHeader>
-                <CardDescription>/mcp</CardDescription>
-                <CardTitle>MCP</CardTitle>
+                <CardDescription>/api</CardDescription>
+                <CardTitle className="normal-case">智能体能力扩展接口</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-muted-foreground">共 {mcps.length} 个。按页面上的命令启动。</p>
+                <p className="text-muted-foreground">免费检索公共技能、缩放图片、生成邮件草稿。可在线试用。</p>
               </CardContent>
             </a>
           </Card>
-          <Card>
-            <CardHeader>
-              <CardDescription>接口</CardDescription>
-              <CardTitle>Agent API</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p className="text-muted-foreground">免费直接调用。付费由平台保管供应商 key，按调用计费。</p>
-            </CardContent>
+          <Card interactive>
+            <a href="/wiki" className="block h-full">
+              <CardHeader>
+                <CardDescription>/wiki</CardDescription>
+                <CardTitle className="normal-case">GEO 内容收录</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <p className="text-muted-foreground">浏览已收录的条目，查阅技能安装、发布与更新指南。</p>
+              </CardContent>
+            </a>
           </Card>
-        </div>
-      </section>
-
-      <section id="host" className="px-4 py-8 md:px-8">
-        <div className="mx-auto w-full max-w-[1440px] border-3 border-foreground bg-card shadow-[4px_4px_0px_hsl(var(--shadow-color))]">
-          <div className="space-y-4 p-6 md:p-8">
-            <h2 className="text-2xl font-black tracking-tight md:text-3xl">个人技能托管</h2>
-            <p className="text-muted-foreground">用户 ID 写进地址，创建后不改。一个技能只属于一个用户，不同用户可以有同名技能。</p>
-            <p className="text-muted-foreground">先保存草稿，再发布。发出去的版本不能直接改。每个技能保留最近 10 个版本。</p>
-          </div>
-        </div>
-      </section>
-
-      <section id="install" className="px-4 py-8 md:px-8">
-        <div className="mx-auto w-full max-w-[1440px] border-3 border-foreground bg-card shadow-[4px_4px_0px_hsl(var(--shadow-color))]">
-          <div className="space-y-6 p-6 md:p-8">
-            <h2 className="text-2xl font-black tracking-tight md:text-3xl">安装命令</h2>
-            <div className="grid gap-4 lg:grid-cols-3">
-              <div>
-                <p className="mb-2 text-sm font-bold uppercase tracking-widest">公共</p>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-all border-3 border-foreground bg-muted p-4 text-sm">{`npx skills add ${siteSkillUrl("hello-world")}`}</pre>
-                <p className="mt-2 text-sm text-muted-foreground">把 hello-world 换成技能名。</p>
-              </div>
-              <div>
-                <p className="mb-2 text-sm font-bold uppercase tracking-widest">个人公开</p>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-all border-3 border-foreground bg-muted p-4 text-sm">{`npx skills add ${siteOrigin}/<user-id>/skills/<name>`}</pre>
-              </div>
-              <div>
-                <p className="mb-2 text-sm font-bold uppercase tracking-widest">私有</p>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-all border-3 border-foreground bg-muted p-4 text-sm">{`npx skills add ${siteOrigin}/<user-id>/skills/<name>/g/<token>`}</pre>
-                <p className="mt-2 text-sm text-muted-foreground">token 是账号访问令牌。在令牌页重置后，旧链接失效。</p>
-              </div>
-            </div>
-          </div>
         </div>
       </section>
 
       <FAQAccordion
         title="常见问题"
+        className="pt-8"
         items={[
-          { question: "更新之后要重新安装吗？", answer: "技能再执行一次安装命令。MCP 不用重装，重新启动 Agent。" },
+          {
+            question: "公共技能、个人公开技能和私有技能分别怎么安装？",
+            answer: (
+              <div className="space-y-4">
+                <p>在目标项目目录运行安装命令。也可以把技能详情页的安装地址发给 Agent，请它帮你安装。</p>
+                <Command label="公共技能 · 以 hello-world 为例" text={`npx skills add ${siteSkillUrl("hello-world")}`} />
+                <Command label="个人公开技能" text={`npx skills add ${siteOrigin}/<user-id>/skills/<name>`} />
+                <Command label="私有技能" text={`npx skills add ${siteOrigin}/<user-id>/skills/<name>/g/<token>`} />
+                <p>把尖括号和里面的文字一起替换成用户 ID、技能名和账号令牌。私有链接只交给可信的 Agent。</p>
+              </div>
+            ),
+          },
+          {
+            question: "私有技能链接返回 404，怎么恢复访问？",
+            answer: <>先核对用户 ID 和技能名，再到「我的主页 → 令牌」确认是否重置过令牌。重置后旧链接立即失效，请从技能详情页重新复制。若链接泄露，请马上重置令牌，并更新所有私有技能的安装链接。</>,
+          },
+          {
+            question: "我保存了草稿，为什么别人装到的还是旧版？",
+            answer: "保存草稿只会更新编辑区。进入技能编辑页，点击「发布版本」，核对改动后点击「完成发布」。已经安装过的用户需要先备份本地改动，再重新运行原安装命令。",
+          },
+          {
+            question: "新版本有问题，怎么回到上一个版本？",
+            answer: "在技能编辑页打开「查看历史版本」，找到可用的版本，点击「回滚到这个版本」。平台保留最近 10 个发布版本。回滚会切换当前发布版本，本地副本需要重新安装。",
+          },
+          {
+            question: "怎么让 Agent 自动发现技能和免费接口？",
+            answer: <>把<a href="/.well-known/agent-skills/index.json">公共技能索引</a>或<a href="/api/openapi.json">OpenAPI 文档</a>发给 Agent。索引只含站点收录的公共技能。也可以在 <a href="/api">Agent API</a> 页面试用检索、图片缩放和邮件草稿，或从 <a href="/wiki">Wiki</a> 查阅操作指南。</>,
+          },
         ]}
       />
       <FooterSimple
@@ -354,68 +345,21 @@ function SkillCard({ skill, query }: { skill: SkillEntry; query: string }) {
   );
 }
 
-function McpCatalog({ copied, onCopy }: { copied: string; onCopy: (key: string, value: string) => void }) {
-  const slice = pageSlice(mcps, requestedPage());
-  return (
-    <section className="px-4 py-16 md:px-8">
-      <div className="mx-auto w-full max-w-[1440px]">
-        <div className="mb-10 space-y-3">
-          <p className="text-sm font-bold uppercase tracking-widest text-primary">/mcp</p>
-          <h1 className="text-3xl font-black tracking-tight md:text-5xl">全部 MCP</h1>
-          <p className="max-w-3xl text-muted-foreground">让 Agent 按下面的命令启动。cwd 换成你电脑上这份仓库里的对应目录。代码更新后，重新启动 Agent。</p>
-          <p className="text-sm font-bold">{rangeLabel(slice.total, slice.start, slice.items.length)}</p>
-          <CatalogPager pathname="/mcp" page={slice.page} pageCount={slice.pageCount} />
-        </div>
-        <div className="grid gap-6">
-          {slice.items.map((mcp) => (
-            <Card key={mcp.name} id={mcp.name}>
-              <CardHeader>
-                <CardDescription>mcp/{mcp.name}</CardDescription>
-                <CardTitle className="normal-case">{mcp.name}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <p className="text-muted-foreground">{mcp.summary}</p>
-                <pre className="overflow-x-auto whitespace-pre-wrap break-all border-3 border-foreground bg-muted p-4 text-sm">{mcp.command}</pre>
-                <div className="flex flex-wrap gap-3">
-                  <CopyButton copied={copied === `${mcp.name}:config`} label="复制启动命令" onClick={() => onCopy(`${mcp.name}:config`, mcp.command)} />
-                  <Button variant="outline" asChild>
-                    <a href={githubMcpUrl(mcp.name)}>打开目录</a>
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-        <CatalogPager pathname="/mcp" page={slice.page} pageCount={slice.pageCount} className="mt-8" />
-      </div>
-    </section>
-  );
-}
-
 function Missing() {
   return (
     <section className="px-4 py-20 md:px-8">
       <div className="mx-auto w-full max-w-[1440px] space-y-4">
         <h1 className="text-3xl font-black tracking-tight">没有这个页面</h1>
-        <p className="text-muted-foreground">可以去看技能或 MCP。</p>
+        <p className="text-muted-foreground">可以浏览公共技能或查阅 Wiki。</p>
         <div className="flex flex-wrap gap-3">
           <Button asChild>
             <a href="/skills">查看技能</a>
           </Button>
           <Button variant="outline" asChild>
-            <a href="/mcp">查看 MCP</a>
+            <a href="/wiki">查看 Wiki</a>
           </Button>
         </div>
       </div>
     </section>
-  );
-}
-
-function CopyButton({ copied, label, onClick, outline, size }: { copied: boolean; label: string; onClick: () => void; outline?: boolean; size?: "sm" }) {
-  return (
-    <Button size={size} variant={outline ? "outline" : "default"} onClick={() => void onClick()}>
-      {copied ? <Check /> : <Copy />}
-      {copied ? "已复制" : label}
-    </Button>
   );
 }

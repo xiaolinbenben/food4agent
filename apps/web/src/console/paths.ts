@@ -1,7 +1,7 @@
 const skillSlug = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const reservedUserIDs = new Set([
-  "skills", "registry", "console", "api", "docs", "assets", "static",
-  "login", "settings", "admin", "mcp", "healthz", "skill",
+  "skills", "registry", "console", "api", "backend-api", "docs", "assets", "static",
+  "login", "settings", "admin", "wiki", "healthz", "skill",
 ]);
 
 export type ConsoleRoute =
