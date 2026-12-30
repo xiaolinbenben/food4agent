@@ -39,3 +39,16 @@ func TestReadZipReportsPathTraversal(t *testing.T) {
 		t.Fatalf("error = %v", err)
 	}
 }
+
+func TestSkillArchivePaths(t *testing.T) {
+	body := testZip(t, "example/SKILL.md", "example/manifest.json")
+	if _, err := ReadZip(body); err == nil {
+		t.Fatal("account manifest path must be reserved")
+	}
+	if files, err := ReadPublicZip(body); err != nil || len(files) != 2 {
+		t.Fatalf("public ZIP: %v, %v", files, err)
+	}
+	if _, err := ReadPublicZip(testZip(t, "SKILL.md", "SKILL.md")); err == nil {
+		t.Fatal("duplicate paths accepted")
+	}
+}

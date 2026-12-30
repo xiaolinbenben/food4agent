@@ -23,8 +23,8 @@ export function HeroCentered({
   className,
 }: HeroCenteredProps) {
   return (
-    <section className={cn("px-4 py-20 md:px-8", className)}>
-      <div className="mx-auto max-w-4xl space-y-8 text-center">
+    <section className={cn("py-20", className)}>
+      <div className="site-container space-y-8 text-center">
         {badge && (
           <Badge variant="outline" className="px-4 py-1 text-sm">
             <Sparkles className="mr-2 h-3 w-3" />

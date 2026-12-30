@@ -6,7 +6,8 @@ import { deleteAdminSetting, fetchAdminSettings, saveAdminSetting } from "../lib
 
 type SettingForm = Pick<SystemSetting, "key" | "value" | "description" | "is_secret">;
 
-const groupFor = (key: string) => key.startsWith("mail.") ? "邮件发送" : key.startsWith("agent.") ? "Agent API" : "其他配置";
+const mailKeys = ["SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"];
+const groupFor = (key: string) => key.startsWith("geo.price.") ? "GEO 套餐价格" : mailKeys.includes(key) ? "邮件发送" : key.startsWith("agent.") ? "Agent API" : "其他配置";
 const groupIcon = (group: string) => group === "邮件发送" ? <MailOutlined /> : group === "Agent API" ? <KeyOutlined /> : <SettingOutlined />;
 
 export default function SettingsPage() {
@@ -21,7 +22,7 @@ export default function SettingsPage() {
     setLoading(true);
     try {
       const result = await fetchAdminSettings();
-      setItems(result.data.items);
+      setItems(result.data.items.sort((a, b) => mailKeys.indexOf(a.key) - mailKeys.indexOf(b.key)));
     } catch (caught) {
       message.error(caught instanceof Error ? caught.message : "系统配置暂时无法读取");
     } finally {
@@ -73,14 +74,14 @@ export default function SettingsPage() {
       </div>
       <Card className="settings-note" bordered={false}>
         <Typography.Text strong>邮件发送只需要四项发件参数</Typography.Text>
-        <Typography.Text type="secondary"> SMTP 地址、用户名、密码和发件地址。收件人、主题和正文由 Agent API 请求传入。</Typography.Text>
+        <Typography.Text type="secondary"> SMTP_HOST 只填主机名，SMTP_PORT 默认为 465。SMTP_USER 同时用作登录账号和发件邮箱，SMTP_PASSWORD 填写密码或授权码。</Typography.Text>
       </Card>
       {groups.map((group) => <Card key={group} bordered={false} className="table-card setting-group" title={<Space>{groupIcon(group)}{group}</Space>}>
         <Table<SystemSetting> rowKey="key" loading={loading} dataSource={items.filter((item) => groupFor(item.key) === group)} pagination={false} columns={[
           { title: "配置键", dataIndex: "key", width: 230, render: (value: string) => <Typography.Text code>{value}</Typography.Text> },
           { title: "说明", dataIndex: "description", render: (value: string) => value || <Typography.Text type="secondary">—</Typography.Text> },
           { title: "当前值", dataIndex: "value", width: 240, render: (value: string, item: SystemSetting) => value ? (item.is_secret ? <Typography.Text type="secondary">••••••••</Typography.Text> : <Typography.Text ellipsis={{ tooltip: value }}>{value}</Typography.Text>) : <Tag color="warning">未配置</Tag> },
-          { title: "操作", key: "actions", width: 150, render: (_: unknown, item: SystemSetting) => <Space><Button type="link" icon={<EditOutlined />} onClick={() => openEditor(item)}>编辑</Button><Popconfirm title="删除这项配置？" onConfirm={() => void remove(item.key)}><Button type="link" danger icon={<DeleteOutlined />}>删除</Button></Popconfirm></Space> },
+          { title: "操作", key: "actions", width: 150, render: (_: unknown, item: SystemSetting) => <Space><Button type="link" icon={<EditOutlined />} onClick={() => openEditor(item)}>编辑</Button>{!mailKeys.includes(item.key) && <Popconfirm title="删除这项配置？" onConfirm={() => void remove(item.key)}><Button type="link" danger icon={<DeleteOutlined />}>删除</Button></Popconfirm>}</Space> },
         ]} />
       </Card>)}
       {!items.length && !loading && <Card bordered={false}><Typography.Text type="secondary">暂无配置，请新增一个键值对。</Typography.Text></Card>}
@@ -90,10 +91,10 @@ export default function SettingsPage() {
             <Input disabled={Boolean(editing)} placeholder="agent.api_key" />
           </Form.Item>
           <Form.Item label="配置值" name="value">
-            <Input.Password visibilityToggle placeholder="填写实际值" />
+            {editing?.is_secret || !editing ? <Input.Password visibilityToggle placeholder="填写实际值" /> : <Input />}
           </Form.Item>
           <Form.Item label="说明" name="description"><Input.TextArea rows={2} placeholder="这个配置用于什么" /></Form.Item>
-          <Form.Item name="is_secret" valuePropName="checked"><Checkbox>敏感值（页面只显示掩码）</Checkbox></Form.Item>
+          <Form.Item name="is_secret" valuePropName="checked" hidden={editing?.key === "SMTP_PASSWORD"}><Checkbox>敏感值（页面只显示掩码）</Checkbox></Form.Item>
         </Form>
       </Modal>
     </div>

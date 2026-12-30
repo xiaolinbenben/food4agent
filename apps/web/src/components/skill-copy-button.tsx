@@ -48,6 +48,8 @@ export function SkillCopyButton({ url, size, onCopy }: { url: string; size?: "sm
     } else {
       await navigator.clipboard.writeText(value);
     }
+    const name = /^https:\/\/food4agent\.com\/skills\/([a-z0-9-]+)$/.exec(url)?.[1];
+    if (name) void fetch(`/backend-api/skill-intent/${name}`, { method: "POST", keepalive: true }).catch(() => {});
     writeCopyMode(next);
     setCopied(true);
   }

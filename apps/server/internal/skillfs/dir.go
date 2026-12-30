@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -15,15 +16,15 @@ type Dir struct {
 }
 
 func (d Dir) Skill(ownerID, skillID uint) string {
-	return filepath.Join(d.Root, itoa(ownerID), itoa(skillID))
+	return filepath.Join(d.Root, strconv.FormatUint(uint64(ownerID), 10), strconv.FormatUint(uint64(skillID), 10))
 }
 
 func (d Dir) Draft(ownerID, skillID uint) string {
-	return filepath.Join(d.Root, itoa(ownerID), itoa(skillID), "draft")
+	return filepath.Join(d.Skill(ownerID, skillID), "draft")
 }
 
 func (d Dir) Version(ownerID, skillID uint, hash string) string {
-	return filepath.Join(d.Root, itoa(ownerID), itoa(skillID), "versions", hash)
+	return filepath.Join(d.Skill(ownerID, skillID), "versions", hash)
 }
 
 func (d Dir) Write(dir string, files []File) error {
@@ -40,6 +41,9 @@ func (d Dir) Write(dir string, files []File) error {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 	for _, file := range files {
+		if err := validateAccountRoute(file.Path); err != nil {
+			return err
+		}
 		target := filepath.Join(tmp, filepath.FromSlash(file.Path))
 		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 			return err
@@ -149,20 +153,6 @@ func (d Dir) ReadFile(dir, rel string) ([]byte, error) {
 		return nil, errors.New("文件路径无效")
 	}
 	return os.ReadFile(full)
-}
-
-func itoa(value uint) string {
-	if value == 0 {
-		return "0"
-	}
-	var buf [20]byte
-	i := len(buf)
-	for value > 0 {
-		i--
-		buf[i] = byte('0' + value%10)
-		value /= 10
-	}
-	return string(buf[i:])
 }
 
 func (d Dir) Remove(dir string) error {

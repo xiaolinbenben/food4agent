@@ -6,7 +6,22 @@ export class ApiError extends Error {
   }
 }
 
-export type Account = { user_id: string; nickname: string; email: string };
+export type Account = { user_id: string; nickname: string; email: string; email_verified: boolean };
+
+export type Captcha = { captcha_id: string; image: string };
+export type GeoOrderSummary = {
+  public_code: string;
+  product_name: string;
+  product_url: string;
+  plan_name: string;
+  amount_text: string;
+  status: string;
+  status_text: string;
+  ai_view_count: number;
+  ai_citation_count: number;
+  effect_path: string;
+  created_at: string;
+};
 
 export type SkillSummary = {
   name: string;
@@ -53,12 +68,39 @@ export function fetchSession(): Promise<Account> {
   return request("/accounts/session");
 }
 
-export function registerAccount(userId: string, nickname: string, password: string): Promise<Account> {
+export function registerAccount(userId: string, nickname: string, password: string, email: string): Promise<Account> {
   return request("/accounts/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ user_id: userId, nickname, password }),
+    body: JSON.stringify({ user_id: userId, nickname, password, email }),
   });
+}
+
+export function fetchEmailCaptcha(): Promise<Captcha> {
+  return request("/accounts/email/captcha");
+}
+
+export function requestEmailVerification(email: string, captchaId: string, captchaValue: string): Promise<{ email: string }> {
+  return request("/accounts/email/request", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, captcha_id: captchaId, captcha_value: captchaValue }),
+  });
+}
+
+export function verifyEmailCode(code: string): Promise<Account> {
+  return request("/accounts/email/verify", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+}
+
+export async function fetchGeoOrders(): Promise<{ campaigns: GeoOrderSummary[] }> {
+  const response = await fetch("/api/geo/campaigns?page=1", { credentials: "same-origin" });
+  const payload = (await response.json()) as Envelope<{ campaigns: GeoOrderSummary[] }>;
+  if (!response.ok || !payload.success) throw new ApiError(payload.message || "GEO 订单加载失败", response.status);
+  return payload.data;
 }
 
 export function loginAccount(userId: string, password: string): Promise<Account> {
@@ -82,15 +124,15 @@ export function fetchSkill(name: string, token = ""): Promise<SkillDetail> {
 }
 
 export function updateSkill(name: string, input: { display_name: string; description: string; category: string; visibility: string }): Promise<SkillDetail> {
-  return request(`/skills/${name}`, {
-    method: "PATCH",
+  return request(`/skills/${name}/update`, {
+    method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
 }
 
 export function deleteSkill(name: string): Promise<Record<string, never>> {
-  return request(`/skills/${name}`, { method: "DELETE" });
+  return request(`/skills/${name}/delete`, { method: "POST" });
 }
 
 export function createSkill(input: { name: string; display_name: string; description: string; visibility: string; file?: File }): Promise<SkillDetail> {

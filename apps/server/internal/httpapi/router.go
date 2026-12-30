@@ -2,14 +2,18 @@ package httpapi
 
 import (
 	"io/fs"
+	"log"
 	"mime"
 	"net/http"
 	"path"
+	"path/filepath"
 	"strings"
 
 	"food4agent/apps/server/internal/config"
 	"food4agent/apps/server/internal/middleware"
 	"food4agent/apps/server/internal/response"
+	"food4agent/apps/server/internal/skillcategory"
+	"food4agent/apps/server/internal/skillfs"
 	"food4agent/apps/server/internal/store"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -31,18 +35,37 @@ func New(cfg config.Config, db *gorm.DB, webFS fs.FS) *gin.Engine {
 	})
 	backend := engine.Group("/backend-api")
 	settings := store.NewSettingStore(db)
-	registerAdminRoutes(backend, cfg.EncryptionKey, db)
+	admin := registerAdminRoutes(backend, cfg.EncryptionKey, cfg.AdminPasswordHash, db)
 	api := newAPI(cfg, db)
+	registerGeoRoutes(engine, admin, api, store.NewCampaignStore(db), settings, store.NewPaymentStore(db, cfg.EncryptionKey))
+	publicStore := store.NewPublicStore(db, filepath.Join(filepath.Dir(cfg.DatabasePath), "public-skills"))
+	if err := publicStore.Cleanup(); err != nil {
+		log.Printf("清理公共技能文件失败: %v", err)
+	}
+	registry := &publicRegistry{skills: publicStore}
+	registry.register(admin)
+	registerOperations(backend, admin, cfg.AgentToken, db, registry)
 	registerAccountRoutes(backend, api)
+	registerDiscoveryRoutes(engine, db, registry, webFS)
+	backend.GET("/skill-categories", func(c *gin.Context) { response.OK(c, skillcategory.Presets) })
 	engine.GET("/api", func(c *gin.Context) { serveFrontend(c, webFS) })
-	registerAgentRoutes(engine.Group("/api"), webFS, settings)
+	engine.GET("/api/docs", func(c *gin.Context) { serveFrontend(c, webFS) })
+	registerAgentRoutes(engine.Group("/api", api.requireAgentToken), registry, settings)
 	engine.GET("/skill/:name", func(c *gin.Context) {
 		name := strings.ToLower(strings.TrimSpace(c.Param("name")))
-		if !skillSlug(name) {
+		if !skillfs.ValidPublicName(name) {
 			writeSkillNotFound(c)
 			return
 		}
 		c.Redirect(http.StatusMovedPermanently, "/skills/"+name)
+	})
+	engine.GET("/effect/:code", func(c *gin.Context) {
+		code := strings.ToLower(c.Param("code"))
+		if !validPublicCode(code) {
+			c.String(http.StatusNotFound, "not found")
+			return
+		}
+		c.Redirect(http.StatusMovedPermanently, "/geo/effect/"+code)
 	})
 	engine.NoMethod(func(c *gin.Context) {
 		response.Error(c, http.StatusMethodNotAllowed, "请求方法不支持")
@@ -53,10 +76,25 @@ func New(cfg config.Config, db *gorm.DB, webFS fs.FS) *gin.Engine {
 			response.Error(c, http.StatusNotFound, "接口不存在")
 			return
 		}
-		if api.handleAccountSkill(c) {
+		if c.Request.Method != http.MethodGet {
+			c.Status(http.StatusMethodNotAllowed)
+			return
+		}
+		if p != "/" && !fs.ValidPath(strings.TrimSuffix(strings.TrimPrefix(p, "/"), "/")) {
+			writeSkillNotFound(c)
+			return
+		}
+		if p == "/wiki" || strings.HasPrefix(p, "/wiki/") {
+			wikiPage(c, db, webFS, registry)
+			return
+		}
+		if registry.serve(c) || api.handleAccountSkill(c) {
 			return
 		}
 		serveFrontend(c, webFS)
+		if strings.HasPrefix(p, "/skills/") && p != "/skills/" {
+			registry.track(c, "view", strings.Trim(strings.TrimPrefix(p, "/skills/"), "/"))
+		}
 	})
 
 	return engine
@@ -64,16 +102,28 @@ func New(cfg config.Config, db *gorm.DB, webFS fs.FS) *gin.Engine {
 
 func serveFrontend(c *gin.Context, webFS fs.FS) {
 	fsPrefix, urlPrefix := frontendTarget(c.Request.URL.Path)
+	if fsPrefix == "admin" || strings.TrimSuffix(c.Request.URL.Path, "/") == "/login" {
+		c.Header("X-Robots-Tag", "noindex, nofollow")
+	}
 	relative := strings.TrimPrefix(c.Request.URL.Path, urlPrefix)
 	name := strings.TrimPrefix(relative, "/")
-	wiki := fsPrefix == "public" && (name == "wiki" || strings.HasPrefix(name, "wiki/"))
-	if wiki {
-		route := strings.TrimSuffix(strings.TrimSuffix(name, "/index.html"), "/")
-		if !fs.ValidPath(route) || strings.Count(route, "/") > 1 {
+	geoCase := false
+	if fsPrefix == "public" && strings.HasPrefix(name, "geo/") {
+		route := strings.TrimSuffix(name, "/")
+		switch {
+		case route == "geo", route == "geo/cases":
+			name = "index.html"
+		case route == "geo/orders", strings.HasPrefix(route, "geo/effect/") && validPublicCode(strings.ToLower(strings.TrimPrefix(route, "geo/effect/"))):
+			c.Header("X-Robots-Tag", "noindex, nofollow")
+			c.Header("Referrer-Policy", "no-referrer")
+			name = "index.html"
+		case strings.HasPrefix(route, "geo/cases/") && strings.Count(route, "/") == 2:
+			geoCase = true
+			name = route + "/index.html"
+		default:
 			c.String(http.StatusNotFound, "not found")
 			return
 		}
-		name = route + "/index.html"
 	}
 	if name == "" || (strings.HasPrefix(name, ".") && !strings.HasPrefix(name, ".well-known/")) {
 		name = "index.html"
@@ -81,10 +131,9 @@ func serveFrontend(c *gin.Context, webFS fs.FS) {
 
 	assetName := path.Join(fsPrefix, name)
 	info, err := fs.Stat(webFS, assetName)
-	registry := strings.HasPrefix(name, "registry/")
 	wellKnown := strings.HasPrefix(name, ".well-known/") || strings.Contains(name, "/.well-known/")
 	if err != nil || info.IsDir() {
-		if registry || wellKnown || wiki {
+		if wellKnown || geoCase {
 			c.String(http.StatusNotFound, "not found")
 			return
 		}
@@ -99,13 +148,10 @@ func serveFrontend(c *gin.Context, webFS fs.FS) {
 	}
 
 	// 这些地址不带内容哈希，必须每次校验，避免客户端拿到旧版本。
-	if name == "index.html" || registry || wellKnown || wiki {
+	if name == "index.html" || wellKnown || geoCase {
 		c.Header("Cache-Control", "no-cache")
 	} else {
 		c.Header("Cache-Control", "public, max-age=31536000, immutable")
-	}
-	if contentType := mime.TypeByExtension(path.Ext(name)); contentType != "" {
-		c.Header("Content-Type", contentType)
 	}
 	c.Data(http.StatusOK, contentType(name), content)
 }
@@ -125,18 +171,4 @@ func contentType(name string) string {
 		return "text/markdown; charset=utf-8"
 	}
 	return "application/octet-stream"
-}
-
-func skillSlug(value string) bool {
-	if len(value) < 2 || len(value) > 32 || value[0] == '-' || value[len(value)-1] == '-' {
-		return false
-	}
-	for i := 0; i < len(value); i++ {
-		c := value[i]
-		if c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' {
-			continue
-		}
-		return false
-	}
-	return true
 }

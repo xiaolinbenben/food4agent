@@ -32,6 +32,9 @@ func TestResolvePresetAndCustomNames(t *testing.T) {
 
 func TestPresetsMatchCategoriesFile(t *testing.T) {
 	body, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "skills", "categories.json"))
+	if os.IsNotExist(err) {
+		t.Skip("没有仓库迁移数据")
+	}
 	if err != nil {
 		t.Fatal(err)
 	}

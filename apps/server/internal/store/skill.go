@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"errors"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -128,7 +129,11 @@ func (s SkillStore) List(ctx context.Context, ownerID uint) ([]SkillSummary, err
 	}
 	out := make([]SkillSummary, 0, len(rows))
 	for _, row := range rows {
-		item, err := s.summary(ctx, row)
+		files, err := s.files.Read(s.files.Draft(row.OwnerID, row.ID))
+		if err != nil {
+			return nil, err
+		}
+		item, _, err := draftSummary(row, files)
 		if err != nil {
 			return nil, err
 		}
@@ -146,7 +151,7 @@ func (s SkillStore) Detail(ctx context.Context, ownerID uint, name string) (Skil
 	if err != nil {
 		return SkillDetail{}, err
 	}
-	summary, err := s.summary(ctx, skill)
+	summary, manifest, err := draftSummary(skill, files)
 	if err != nil {
 		return SkillDetail{}, err
 	}
@@ -154,7 +159,7 @@ func (s SkillStore) Detail(ctx context.Context, ownerID uint, name string) (Skil
 	if err != nil {
 		return SkillDetail{}, err
 	}
-	return SkillDetail{Skill: summary, Files: views(files), Changes: changes(published, files)}, nil
+	return SkillDetail{Skill: summary, Files: views(files, manifest), Changes: changes(published, manifest)}, nil
 }
 
 func (s SkillStore) UpdateInfo(ctx context.Context, ownerID uint, name, displayName, description, category, visibility string) (SkillDetail, error) {
@@ -255,9 +260,6 @@ func (s SkillStore) SaveDraft(ctx context.Context, ownerID uint, name string, in
 		}
 	}
 	if err := s.saveDraftFiles(ctx, ownerID, skill, files); err != nil {
-		if _, ok := err.(*InvalidError); ok {
-			return SkillDetail{}, err
-		}
 		return SkillDetail{}, err
 	}
 	return s.Detail(ctx, ownerID, skill.Name)
@@ -419,7 +421,7 @@ func (s SkillStore) FindPublished(ctx context.Context, handle, name string) (mod
 	return skill, err
 }
 
-func (s SkillStore) ReadPublished(ctx context.Context, skill model.Skill) ([]skillfs.File, error) {
+func (s SkillStore) ReadPublished(skill model.Skill) ([]skillfs.File, error) {
 	if skill.CurrentContentHash == "" {
 		return nil, ErrNotFound
 	}
@@ -438,7 +440,7 @@ func (s SkillStore) Open(ctx context.Context, skill model.Skill, hash, rel strin
 	if hash == "" {
 		hash = skill.CurrentContentHash
 	}
-	if hash == "" || !skillfs.ContentHashPath(hash) {
+	if !skillfs.ContentHashPath(hash) {
 		return nil, ErrNotFound
 	}
 	var version model.SkillVersion
@@ -451,9 +453,6 @@ func (s SkillStore) Open(ctx context.Context, skill model.Skill, hash, rel strin
 	}
 	if rel == "manifest.json" {
 		return []byte(version.Manifest), nil
-	}
-	if err := skillfs.ValidateRelPath(rel); err != nil {
-		return nil, ErrNotFound
 	}
 	data, err := s.files.ReadFile(s.files.Version(skill.OwnerID, skill.ID, hash), rel)
 	if err != nil {
@@ -576,14 +575,10 @@ func (s SkillStore) owned(ctx context.Context, ownerID uint, name string) (model
 	return skill, err
 }
 
-func (s SkillStore) summary(ctx context.Context, skill model.Skill) (SkillSummary, error) {
-	files, err := s.files.Read(s.files.Draft(skill.OwnerID, skill.ID))
+func draftSummary(skill model.Skill, files []skillfs.File) (SkillSummary, []skillfs.ManifestFile, error) {
+	hash, manifest, err := skillfs.ContentHash(files)
 	if err != nil {
-		return SkillSummary{}, err
-	}
-	hash, _, err := skillfs.ContentHash(files)
-	if err != nil {
-		return SkillSummary{}, err
+		return SkillSummary{}, nil, err
 	}
 	version := ""
 	if skill.CurrentContentHash != "" {
@@ -594,10 +589,10 @@ func (s SkillStore) summary(ctx context.Context, skill model.Skill) (SkillSummar
 		CategoryID: skill.CategoryID, CategoryLabel: skillcategory.Label(skill.CategoryID),
 		Visibility: skill.Visibility, CurrentContentHash: skill.CurrentContentHash,
 		Version: version, Dirty: hash != skill.CurrentContentHash, UpdatedAt: skill.UpdatedAt,
-	}, nil
+	}, manifest, nil
 }
 
-func (s SkillStore) publishedFiles(ctx context.Context, skill model.Skill) ([]skillfs.File, error) {
+func (s SkillStore) publishedFiles(ctx context.Context, skill model.Skill) ([]skillfs.ManifestFile, error) {
 	if skill.CurrentContentHash == "" {
 		return nil, nil
 	}
@@ -613,59 +608,32 @@ func (s SkillStore) publishedFiles(ctx context.Context, skill model.Skill) ([]sk
 	if err != nil {
 		return nil, err
 	}
-	files := make([]skillfs.File, 0, len(manifest.Files))
-	for _, file := range manifest.Files {
-		files = append(files, skillfs.File{Path: file.Path})
-		files[len(files)-1].Data = []byte(file.SHA256)
-	}
-	return files, nil
+	return manifest.Files, nil
 }
 
-func changes(published, draft []skillfs.File) []SkillChange {
-	old := map[string]string{}
+func changes(published, draft []skillfs.ManifestFile) []SkillChange {
+	old := make(map[string]string, len(published))
 	for _, file := range published {
-		old[file.Path] = string(file.Data)
-	}
-	_, manifestFiles, err := skillfs.ContentHash(draft)
-	next := map[string]string{}
-	if err == nil {
-		for _, file := range manifestFiles {
-			next[file.Path] = file.SHA256
-		}
-	}
-	paths := map[string]struct{}{}
-	for path := range old {
-		paths[path] = struct{}{}
-	}
-	for path := range next {
-		paths[path] = struct{}{}
+		old[file.Path] = file.SHA256
 	}
 	out := []SkillChange{}
-	names := make([]string, 0, len(paths))
-	for path := range paths {
-		names = append(names, path)
-	}
-	sortStrings(names)
-	for _, path := range names {
-		oldHash, inOld := old[path]
-		newHash, inNew := next[path]
-		switch {
-		case inOld && !inNew:
-			out = append(out, SkillChange{Path: path, Status: "removed"})
-		case !inOld && inNew:
-			out = append(out, SkillChange{Path: path, Status: "added"})
-		case oldHash != newHash:
-			out = append(out, SkillChange{Path: path, Status: "modified"})
+	for _, file := range draft {
+		hash, found := old[file.Path]
+		if !found {
+			out = append(out, SkillChange{Path: file.Path, Status: "added"})
+		} else if hash != file.SHA256 {
+			out = append(out, SkillChange{Path: file.Path, Status: "modified"})
 		}
+		delete(old, file.Path)
 	}
+	for path := range old {
+		out = append(out, SkillChange{Path: path, Status: "removed"})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
 	return out
 }
 
-func views(files []skillfs.File) []SkillFileView {
-	_, manifestFiles, err := skillfs.ContentHash(files)
-	if err != nil {
-		manifestFiles = nil
-	}
+func views(files []skillfs.File, manifestFiles []skillfs.ManifestFile) []SkillFileView {
 	meta := map[string]skillfs.ManifestFile{}
 	for _, file := range manifestFiles {
 		meta[file.Path] = file
@@ -708,14 +676,6 @@ func normalizeVisibility(value string) (string, error) {
 
 func blankSkill(name, description, display string) string {
 	return "---\nname: " + name + "\ndescription: " + description + "\n---\n\n# " + display + "\n"
-}
-
-func sortStrings(values []string) {
-	for i := 1; i < len(values); i++ {
-		for j := i; j > 0 && values[j] < values[j-1]; j-- {
-			values[j], values[j-1] = values[j-1], values[j]
-		}
-	}
 }
 
 func cleanBlock(value string, max int) string {

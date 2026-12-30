@@ -4,7 +4,7 @@ export type Envelope<T> = {
   data: T;
 };
 
-async function request<T>(path: string, init?: RequestInit): Promise<Envelope<T>> {
+export async function request<T>(path: string, init?: RequestInit): Promise<Envelope<T>> {
   const response = await fetch(path === "/healthz" ? path : `/backend-api${path}`, { ...init, credentials: "same-origin" });
   const body = await response.text();
   let payload: Envelope<T> | null = null;
@@ -82,5 +82,60 @@ export function saveAdminSetting(setting: Pick<SystemSetting, "key" | "value" | 
 }
 
 export function deleteAdminSetting(key: string): Promise<Envelope<Record<string, never>>> {
-  return request(`/admin/settings/${encodeURIComponent(key)}`, { method: "DELETE" });
+  return request(`/admin/settings/${encodeURIComponent(key)}/delete`, { method: "POST" });
+}
+
+export type Campaign = {
+  wiki_consent: boolean;
+  user_id: string;
+  out_trade_no: string;
+  alipay_trade_no: string;
+  id: number;
+  public_code: string;
+  product_url: string;
+  product_name: string;
+  industry: string;
+  market_text: string;
+  supplement: string;
+  contact_text: string;
+  plan_name: string;
+  amount_text: string;
+  status: string;
+  status_text: string;
+  ai_view_count: number;
+  ai_citation_count: number;
+  effect_note: string;
+  effect_path: string;
+  created_at: string;
+  paid_at?: string;
+};
+
+export function fetchCampaigns(): Promise<Envelope<{ campaigns: Campaign[] }>> {
+  return request("/admin/geo/campaigns");
+}
+
+export function updateEffect(input: { id: number; ai_view_count: number; ai_citation_count: number; effect_note: string }): Promise<Envelope<Record<string, never>>> {
+  return request("/admin/geo/campaigns/effect", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export type PaymentConfig = {
+  app_id: string;
+  public_url: string;
+  gateway: string;
+  public_key: string;
+};
+export type PaymentState = { config: PaymentConfig; configured: boolean };
+export function fetchPayment() {
+  return request<PaymentState>("/admin/payment");
+}
+export function savePayment(input: PaymentConfig & { private_key?: string }) {
+  return request<PaymentState>("/admin/payment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }

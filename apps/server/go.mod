@@ -3,6 +3,7 @@ module food4agent/apps/server
 go 1.26.1
 
 require (
+	github.com/dchest/captcha v1.1.0
 	github.com/gin-gonic/gin v1.11.0
 	github.com/glebarez/sqlite v1.11.0
 	golang.org/x/crypto v0.41.0

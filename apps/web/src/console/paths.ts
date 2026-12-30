@@ -1,11 +1,12 @@
 const skillSlug = /^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/;
 const reservedUserIDs = new Set([
   "skills", "registry", "console", "api", "backend-api", "docs", "assets", "static",
-  "login", "settings", "admin", "wiki", "healthz", "skill",
+  "login", "settings", "admin", "wiki", "geo", "healthz", "skill",
 ]);
 
 export type ConsoleRoute =
   | { kind: "login" }
+  | { kind: "register" }
   | { kind: "profile"; userId: string }
   | { kind: "token"; userId: string }
   | { kind: "list"; userId: string }
@@ -17,6 +18,7 @@ export type ConsoleRoute =
 
 export function parseConsolePath(pathname: string): ConsoleRoute | null {
   if (pathname === "/login") return { kind: "login" };
+  if (pathname === "/register") return { kind: "register" };
   const parts = pathname.split("/").filter(Boolean);
   if (parts.length === 0) return null;
   const userId = parts[0].toLowerCase();

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -64,7 +65,15 @@ func main() {
 	if entry.Type != "archive" || entry.Name == "" || !strings.HasPrefix(entry.Digest, "sha256:") {
 		fail(errors.New("技能索引无效"))
 	}
-	archive, err := fetch(client, entry.URL)
+	base, err := url.Parse(indexURL)
+	if err != nil {
+		fail(err)
+	}
+	location, err := base.Parse(entry.URL)
+	if err != nil {
+		fail(err)
+	}
+	archive, err := fetch(client, location.String())
 	if err != nil {
 		fail(err)
 	}

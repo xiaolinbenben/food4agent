@@ -13,6 +13,7 @@ import (
 	"net/mail"
 	"net/smtp"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,9 +35,12 @@ func validMailbox(value string) bool {
 	return err == nil && address.Address == value && !strings.ContainsAny(value, "\r\n")
 }
 
+func validMailConfig(cfg config.MailConfig) bool {
+	return cfg.Host != "" && cfg.Port != 0 && validMailbox(cfg.User) && cfg.Password != ""
+}
+
 func agentEmail(settings store.SettingStore, deliver func(context.Context, config.MailConfig, emailRequest) error) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
 		var req emailRequest
 		decoder := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 32<<10))
 		decoder.DisallowUnknownFields()
@@ -58,7 +62,7 @@ func agentEmail(settings store.SettingStore, deliver func(context.Context, confi
 			return
 		}
 		cfg := config.MailConfigFromValues(values)
-		if cfg.Address == "" || cfg.Username == "" || cfg.Password == "" || !validMailbox(cfg.From) {
+		if !validMailConfig(cfg) {
 			response.Error(c, http.StatusServiceUnavailable, "此站点未配置邮件投递，请使用草稿模式")
 			return
 		}
@@ -70,15 +74,13 @@ func agentEmail(settings store.SettingStore, deliver func(context.Context, confi
 	}
 }
 
-// Use authenticated SMTP submission with mandatory STARTTLS.
+// Port 465 uses implicit TLS. Other submission ports require STARTTLS.
 func sendNotification(ctx context.Context, cfg config.MailConfig, req emailRequest) error {
-	host, _, err := net.SplitHostPort(cfg.Address)
-	if err != nil {
-		return err
-	}
+	address := net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port)))
+	tlsConfig := &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}
 	deadline := time.Now().Add(15 * time.Second)
 	dialer := net.Dialer{Deadline: deadline}
-	conn, err := dialer.DialContext(ctx, "tcp", cfg.Address)
+	conn, err := dialer.DialContext(ctx, "tcp", address)
 	if err != nil {
 		return err
 	}
@@ -86,17 +88,22 @@ func sendNotification(ctx context.Context, cfg config.MailConfig, req emailReque
 	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
-	client, err := smtp.NewClient(conn, host)
+	if cfg.Port == 465 {
+		conn = tls.Client(conn, tlsConfig)
+	}
+	client, err := smtp.NewClient(conn, cfg.Host)
 	if err != nil {
 		return err
 	}
-	if err := client.StartTLS(&tls.Config{ServerName: host, MinVersion: tls.VersionTLS12}); err != nil {
+	if cfg.Port != 465 {
+		if err := client.StartTLS(tlsConfig); err != nil {
+			return err
+		}
+	}
+	if err := client.Auth(smtp.PlainAuth("", cfg.User, cfg.Password, cfg.Host)); err != nil {
 		return err
 	}
-	if err := client.Auth(smtp.PlainAuth("", cfg.Username, cfg.Password, host)); err != nil {
-		return err
-	}
-	if err := client.Mail(cfg.From); err != nil {
+	if err := client.Mail(cfg.User); err != nil {
 		return err
 	}
 	if err := client.Rcpt(req.To); err != nil {
@@ -107,7 +114,7 @@ func sendNotification(ctx context.Context, cfg config.MailConfig, req emailReque
 		return err
 	}
 	if _, err := fmt.Fprintf(w, "From: %s\r\nTo: %s\r\nDate: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n",
-		cfg.From, req.To, time.Now().Format(time.RFC1123Z), mime.QEncoding.Encode("UTF-8", req.Subject)); err != nil {
+		cfg.User, req.To, time.Now().Format(time.RFC1123Z), mime.QEncoding.Encode("UTF-8", req.Subject)); err != nil {
 		return err
 	}
 	body := quotedprintable.NewWriter(w)

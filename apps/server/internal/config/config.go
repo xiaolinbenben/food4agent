@@ -4,21 +4,22 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
 type MailConfig struct {
-	Address, Username, Password, From string
+	Host, User, Password string
+	Port                 uint16
 }
 
 type Config struct {
-	// Mail is kept for callers that construct Config values directly. Runtime
-	// mail settings are read from the system_settings table instead.
-	Mail          MailConfig
-	Addr          string
-	DatabasePath  string
-	SkillRoot     string
-	EncryptionKey string
+	AgentToken        string
+	Addr              string
+	DatabasePath      string
+	SkillRoot         string
+	EncryptionKey     string
+	AdminPasswordHash []byte
 }
 
 func Load(addr string) (Config, error) {
@@ -26,30 +27,29 @@ func Load(addr string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	key := os.Getenv("ENCRYPTION_KEY")
+	if strings.TrimSpace(key) == "" {
+		return Config{}, errors.New("缺少 ENCRYPTION_KEY，请使用原有密钥")
+	}
 	return Config{
+		AgentToken:    os.Getenv("AGENT_TOKEN"),
 		Addr:          addr,
 		DatabasePath:  databasePath,
 		SkillRoot:     SkillRoot(databasePath),
-		EncryptionKey: os.Getenv("ENCRYPTION_KEY"),
+		EncryptionKey: key,
 	}, nil
 }
 
-// MailConfigFromValues converts database settings into the small set of SMTP
-// sender parameters needed by the Agent email endpoint.
 func MailConfigFromValues(values map[string]string) MailConfig {
-	lookup := func(keys ...string) string {
-		for _, key := range keys {
-			if value := strings.TrimSpace(values[key]); value != "" {
-				return value
-			}
-		}
-		return ""
+	port, err := strconv.ParseUint(strings.TrimSpace(values["SMTP_PORT"]), 10, 16)
+	if err != nil {
+		return MailConfig{}
 	}
 	return MailConfig{
-		Address:  lookup("mail.smtp_address", "smtp.address"),
-		Username: lookup("mail.smtp_username", "smtp.username"),
-		Password: lookup("mail.smtp_password", "smtp.password"),
-		From:     lookup("mail.from_address", "mail.from"),
+		Host:     strings.TrimSpace(values["SMTP_HOST"]),
+		Port:     uint16(port),
+		User:     strings.TrimSpace(values["SMTP_USER"]),
+		Password: values["SMTP_PASSWORD"],
 	}
 }
 

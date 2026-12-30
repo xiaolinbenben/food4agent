@@ -5,6 +5,7 @@ package database
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,13 +75,32 @@ func Migrate(db *gorm.DB) error {
 	}
 	if err := db.AutoMigrate(
 		&model.Account{},
+		&model.EmailVerification{},
 		&model.SystemSetting{},
+		&model.PaymentConfig{},
+		&model.AdminCredential{},
 		&model.Skill{},
+		&model.PublicSkill{},
+		&model.PublicSkillDraft{},
+		&model.PublicSkillVersion{},
 		&model.SkillDraft{},
 		&model.SkillVersion{},
 		&model.SkillToken{},
 		&model.SkillInstallation{},
+		&model.Campaign{},
+		&model.Wiki{},
+		&model.AgentJob{},
+		&model.AgentRun{},
+		&model.Metric{},
+		&model.Observation{},
+		&model.OperationEvent{},
 	); err != nil {
+		return err
+	}
+	if err := db.Model(&model.PublicSkill{}).Where("status = ? AND observed_at IS NULL", model.PublicStatusPublished).UpdateColumn("observed_at", time.Now().UTC()).Error; err != nil {
+		return err
+	}
+	if err := seedWiki(db); err != nil {
 		return err
 	}
 	// The counter feature was removed. Clean up its legacy table during the
@@ -109,29 +129,6 @@ func Close(db *gorm.DB) error {
 		return err
 	}
 	return sqlDB.Close()
-}
-
-// OpenIsolated 创建一个临时 SQLite 文件并完成迁移。
-// cleanup 关闭连接并删除该目录。
-func OpenIsolated() (*gorm.DB, func() error, error) {
-	dir, err := os.MkdirTemp("", "food4agent-")
-	if err != nil {
-		return nil, nil, err
-	}
-	db, err := Open(filepath.Join(dir, "test.db"))
-	if err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, nil, err
-	}
-	if err := Migrate(db); err != nil {
-		_ = Close(db)
-		_ = os.RemoveAll(dir)
-		return nil, nil, err
-	}
-	cleanup := func() error {
-		return errors.Join(Close(db), os.RemoveAll(dir))
-	}
-	return db, cleanup, nil
 }
 
 func renameAccountColumns(db *gorm.DB) error {
@@ -173,4 +170,14 @@ func sqliteColumns(db *gorm.DB, table string) (map[string]bool, error) {
 		columns[name] = true
 	}
 	return columns, rows.Err()
+}
+
+// OpenReadOnly 不创建数据库、不执行迁移，供部署前检查使用。
+func OpenReadOnly(path string) (*gorm.DB, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	u := url.URL{Scheme: "file", Path: abs, RawQuery: "mode=ro"}
+	return gorm.Open(sqlite.Open(u.String()), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 }

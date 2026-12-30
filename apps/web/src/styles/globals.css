@@ -230,6 +230,11 @@
   --clash-4: 45 95% 60%;
 }
 
+/* Align page content with the header, leaving 1rem per side on small screens and 2rem from md. */
+@utility site-container {
+  @apply mx-auto w-[calc(100%-2rem)] max-w-[1440px] md:w-[calc(100%-4rem)];
+}
+
 /* Base styles */
 * {
   @apply border-border;

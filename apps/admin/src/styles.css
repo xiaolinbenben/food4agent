@@ -138,3 +138,42 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+.skill-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-block: 16px;
+  overflow-wrap: anywhere;
+}
+.skill-preview, .skill-errors {
+  max-height: 420px;
+  overflow: auto;
+  background: #f5f7fa;
+  padding: 16px;
+  white-space: pre-wrap;
+  border-radius: 6px;
+}
+.skill-errors { color: #a61d24; max-height: 220px; }
+.skill-filters { margin-bottom: 20px; }
+
+.job-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+  gap: 16px;
+}
+
+.download-trend {
+  display: flex;
+  align-items: end;
+  height: 150px;
+  gap: 1%;
+  border-bottom: 1px solid #dbe4ef;
+  margin: 10px 0;
+}
+
+.download-trend > div {
+  flex: 1;
+  border-radius: 4px 4px 0 0;
+  background: #1677ff;
+}

@@ -15,7 +15,6 @@ import (
 
 const (
 	adminUsername = "admin"
-	adminPassword = "admin123"
 	sessionCookie = "admin_session"
 	sessionTTL    = 7 * 24 * time.Hour
 )
@@ -23,12 +22,12 @@ const (
 func writeSession(c *gin.Context, key string) {
 	payload := fmt.Sprintf("%s|%d", adminUsername, time.Now().Add(sessionTTL).Unix())
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(sessionCookie, signSession(key, payload), int(sessionTTL.Seconds()), "/", "", false, true)
+	c.SetCookie(sessionCookie, signSession(key, payload), int(sessionTTL.Seconds()), "/", "", c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https", true)
 }
 
 func clearSession(c *gin.Context) {
 	c.SetSameSite(http.SameSiteLaxMode)
-	c.SetCookie(sessionCookie, "", -1, "/", "", false, true)
+	c.SetCookie(sessionCookie, "", -1, "/", "", c.Request.TLS != nil || c.GetHeader("X-Forwarded-Proto") == "https", true)
 }
 
 func currentAdmin(c *gin.Context, key string) (string, bool) {

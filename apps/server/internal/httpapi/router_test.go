@@ -1,6 +1,9 @@
 package httpapi
 
 import (
+	"bytes"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -10,6 +13,7 @@ import (
 
 	"food4agent/apps/server/internal/config"
 	"food4agent/apps/server/internal/database"
+	"golang.org/x/crypto/bcrypt"
 )
 
 func testHandler(t *testing.T) http.Handler {
@@ -20,6 +24,7 @@ func testHandler(t *testing.T) http.Handler {
 
 func testApp(t *testing.T) (http.Handler, string) {
 	t.Helper()
+	var cfg config.Config
 	dir := t.TempDir()
 	db, err := database.Open(filepath.Join(dir, "test.db"))
 	if err != nil {
@@ -35,17 +40,18 @@ func testApp(t *testing.T) (http.Handler, string) {
 	})
 	root := filepath.Join(dir, "skills")
 	webFS := fstest.MapFS{
-		"public/index.html":                            &fstest.MapFile{Data: []byte("<html>public</html>")},
-		"public/wiki/index.html":                       &fstest.MapFile{Data: []byte("<main>Wiki</main>")},
-		"public/wiki/install-public-skills/index.html": &fstest.MapFile{Data: []byte("<article>Install</article>")},
-		"public/wiki/another-topic/index.html":         &fstest.MapFile{Data: []byte("<article>Another topic</article>")},
-		"public/assets/app.js":                         &fstest.MapFile{Data: []byte("console.log('app')")},
-		"public/registry/skills.json":                  &fstest.MapFile{Data: []byte(`{"skills":[{"name":"demo","summary":"图片检索","categoryId":"search"}]}`)},
-		"public/registry/skills/demo/SKILL.md":         &fstest.MapFile{Data: []byte("---\nname: demo\n---\n")},
-		"public/.well-known/agent-skills/index.json":   &fstest.MapFile{Data: []byte("{\"skills\":[]}")},
-		"admin/index.html":                             &fstest.MapFile{Data: []byte("<html>admin</html>")},
+		"public/geo/cases/demo/index.html": &fstest.MapFile{Data: []byte("<html>public</html>")},
+		"public/index.html":                &fstest.MapFile{Data: []byte("<html>public</html>")},
+		"public/wiki/index.html":           &fstest.MapFile{Data: []byte("<title>WIKITITLE</title><main>WIKICONTENT</main>")},
+		"public/assets/app.js":             &fstest.MapFile{Data: []byte("console.log('app')")},
+		"admin/index.html":                 &fstest.MapFile{Data: []byte("<html>admin</html>")},
 	}
-	return New(config.Config{Addr: ":8000", DatabasePath: filepath.Join(dir, "test.db"), SkillRoot: root, EncryptionKey: "test-key"}, db, webFS), root
+	cfg.Addr = ":8000"
+	cfg.DatabasePath = filepath.Join(dir, "test.db")
+	cfg.SkillRoot = root
+	cfg.AdminPasswordHash = adminHashForTest(t, "test-admin-password")
+	cfg.EncryptionKey = "test-key"
+	return New(cfg, db, webFS), root
 }
 
 func TestHealthz(t *testing.T) {
@@ -70,6 +76,9 @@ func TestFrontendFallbacks(t *testing.T) {
 		want string
 	}{
 		{path: "/", want: "public"},
+		{path: "/api", want: "public"},
+		{path: "/api/docs", want: "public"},
+		{path: "/api/docs?id=resize", want: "public"},
 		{path: "/app/settings", want: "public"},
 		{path: "/admin/", want: "admin"},
 		{path: "/admin/users", want: "admin"},
@@ -84,7 +93,7 @@ func TestFrontendFallbacks(t *testing.T) {
 			if recorder.Code != http.StatusOK {
 				t.Fatalf("status = %d", recorder.Code)
 			}
-			if body := recorder.Body.String(); body != test.want && !contains(body, test.want) {
+			if body := recorder.Body.String(); !strings.Contains(body, test.want) {
 				t.Fatalf("body %q does not contain %q", body, test.want)
 			}
 		})
@@ -104,6 +113,29 @@ func TestUnknownAPI(t *testing.T) {
 	}
 }
 
+func TestGeoFrontendAndLegacyEffectRedirect(t *testing.T) {
+	handler := testHandler(t)
+	for _, path := range []string{"/geo", "/geo/orders", "/geo/cases", "/geo/cases/demo", "/geo/effect/0123456789abcdef"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "public") {
+			t.Fatalf("geo path %s status = %d body = %q", path, recorder.Code, recorder.Body.String())
+		}
+	}
+	for _, path := range []string{"/geo/cases/unknown", "/geo/other", "/geo/effect/bad"} {
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
+		if recorder.Code != 404 {
+			t.Fatalf("%s: got %d", path, recorder.Code)
+		}
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/effect/0123456789abcdef", nil))
+	if recorder.Code != http.StatusMovedPermanently || recorder.Header().Get("Location") != "/geo/effect/0123456789abcdef" {
+		t.Fatalf("legacy effect status = %d location = %q", recorder.Code, recorder.Header().Get("Location"))
+	}
+}
+
 func TestHealthzRejectsUnsupportedMethod(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/healthz", nil)
@@ -117,20 +149,20 @@ func TestHealthzRejectsUnsupportedMethod(t *testing.T) {
 	}
 }
 
-func contains(value, expected string) bool {
-	for i := 0; i+len(expected) <= len(value); i++ {
-		if value[i:i+len(expected)] == expected {
-			return true
-		}
+func testCatalog(t *testing.T) http.Handler {
+	h := testHandler(t)
+	cookies := loginAdmin(t, h)
+	pack := zipBytes(t, map[string]string{"SKILL.md": "---\nname: demo\ndescription: 图片检索\n---\n"})
+	if r := sendPublic(t, h, cookies[0].String(), adminSkills+"/import", "demo", "images", pack); r.Code != 200 {
+		t.Fatal(r.Body)
 	}
-	return false
+	return h
 }
-
 func TestRegistryFiles(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/registry/skills/demo/SKILL.md", nil)
-	testHandler(t).ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK || !contains(recorder.Body.String(), "name: demo") {
+	testCatalog(t).ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "name: demo") {
 		t.Fatalf("status = %d, body = %q", recorder.Code, recorder.Body.String())
 	}
 	if got := recorder.Header().Get("Cache-Control"); got != "no-cache" {
@@ -153,7 +185,7 @@ func TestWellKnownIndexIsNotTheSitePage(t *testing.T) {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodGet, "/.well-known/agent-skills/index.json", nil)
 	handler.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusOK || recorder.Body.String() != `{"skills":[]}` {
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"skills":[]`) {
 		t.Fatalf("status = %d body = %q", recorder.Code, recorder.Body.String())
 	}
 	recorder = httptest.NewRecorder()
@@ -167,15 +199,15 @@ func TestWellKnownIndexIsNotTheSitePage(t *testing.T) {
 func TestWikiPages(t *testing.T) {
 	handler := testHandler(t)
 	for target, want := range map[string]string{
-		"/wiki":                        "<main>Wiki</main>",
-		"/wiki/":                       "<main>Wiki</main>",
-		"/wiki/install-public-skills":  "<article>Install</article>",
-		"/wiki/install-public-skills/": "<article>Install</article>",
-		"/wiki/another-topic":          "<article>Another topic</article>",
+		"/wiki":                         "food4agent Wiki",
+		"/wiki/":                        "food4agent Wiki",
+		"/wiki/install-public-skills":   "在项目目录安装",
+		"/wiki/install-public-skills/":  "在项目目录安装",
+		"/wiki/update-installed-skills": "备份并重新安装",
 	} {
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, target, nil))
-		if recorder.Code != http.StatusOK || recorder.Body.String() != want {
+		if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), want) {
 			t.Fatalf("%s: status = %d body = %q", target, recorder.Code, recorder.Body.String())
 		}
 		if recorder.Header().Get("Cache-Control") != "no-cache" || !strings.HasPrefix(recorder.Header().Get("Content-Type"), "text/html") {
@@ -192,29 +224,62 @@ func TestWikiPages(t *testing.T) {
 }
 
 func TestAgentAPI(t *testing.T) {
-	handler := testHandler(t)
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/openapi.json", nil))
-	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "searchPublicSkills") {
-		t.Fatalf("openapi status = %d body = %q", recorder.Code, recorder.Body.String())
+	handler := testCatalog(t)
+	cookie := registerAccount(t, handler, "api-user", "password-test")
+	token := createSkillKey(t, handler, cookie)
+	auth := "Bearer " + token
+	const search = "/api/search?q=图片"
+	for _, target := range []struct{ method, path string }{
+		{"GET", search}, {"POST", "/api/resize"}, {"POST", "/api/email"},
+	} {
+		for _, credential := range []string{"", cookie, "Bearer invalid"} {
+			got := callJSON(handler, target.method, target.path, "", credential)
+			if got.Code != http.StatusUnauthorized || got.Header().Get("WWW-Authenticate") != "Bearer" {
+				t.Fatalf("%s without valid token: %d", target.path, got.Code)
+			}
+		}
 	}
-	recorder = httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/search?q=图片", nil))
+	recorder := getSkillFile(t, handler, search, auth)
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), "demo") {
 		t.Fatalf("search status = %d body = %q", recorder.Code, recorder.Body.String())
 	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 4, 2))); err != nil {
+		t.Fatal(err)
+	}
 	recorder = httptest.NewRecorder()
-	request := httptest.NewRequest(http.MethodPost, "/api/email", strings.NewReader(`{"to":"you@example.com","subject":"你好","body":"正文"}`))
-	request.Header.Set("Content-Type", "application/json")
+	request := httptest.NewRequest(http.MethodPost, "/api/resize?size=2", &buf)
+	request.Header.Set("Content-Type", "image/png")
+	request.Header.Set("Authorization", auth)
 	handler.ServeHTTP(recorder, request)
+	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"width":2`) {
+		t.Fatalf("resize status = %d body = %q", recorder.Code, recorder.Body.String())
+	}
+	recorder = callJSON(handler, "POST", "/api/email", `{"to":"you@example.com","subject":"你好","body":"正文"}`, auth)
 	if recorder.Code != http.StatusOK || !strings.Contains(recorder.Body.String(), `"sent":false`) {
 		t.Fatalf("email status = %d body = %q", recorder.Code, recorder.Body.String())
 	}
-	for _, path := range []string{"/api/unknown", "/backend-api/unknown"} {
+	revokeSkillKey(t, handler, cookie)
+	if got := getSkillFile(t, handler, search, auth); got.Code != http.StatusUnauthorized {
+		t.Fatalf("old token after reset: %d", got.Code)
+	}
+	if got := getSkillFile(t, handler, search, "Bearer "+createSkillKey(t, handler, cookie)); got.Code != http.StatusOK {
+		t.Fatalf("new token after reset: %d", got.Code)
+	}
+	for _, path := range []string{"/api/openapi.json", "/api/docs/unknown", "/api/unknown", "/backend-api/unknown"} {
 		recorder = httptest.NewRecorder()
 		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, path, nil))
 		if recorder.Code != http.StatusNotFound {
 			t.Fatalf("unknown %s status = %d", path, recorder.Code)
 		}
 	}
+}
+
+func adminHashForTest(t *testing.T, password string) []byte {
+	t.Helper()
+	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return hash
 }

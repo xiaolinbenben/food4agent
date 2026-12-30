@@ -34,15 +34,21 @@ func NewTokenStore(db *gorm.DB, key string) TokenStore {
 func (s TokenStore) Ensure(ctx context.Context, ownerID uint) (string, error) {
 	var row model.SkillToken
 	err := s.db.WithContext(ctx).Where("owner_id = ? AND revoked_at IS NULL", ownerID).Order("id desc").First(&row).Error
-	if err == nil && row.Secret != "" {
-		plain, openErr := openSecret(s.key, row.Secret)
-		if openErr == nil && hashToken(plain) == row.TokenHash {
-			return plain, nil
-		}
-	} else if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return s.Reset(ctx, ownerID)
+	}
+	if err != nil {
 		return "", err
 	}
-	return s.Reset(ctx, ownerID)
+	return decryptToken(s.key, row)
+}
+
+func decryptToken(key string, row model.SkillToken) (string, error) {
+	plain, err := openSecret(key, row.Secret)
+	if err != nil || hashToken(plain) != row.TokenHash {
+		return "", ErrEncryptionKey
+	}
+	return plain, nil
 }
 
 // Reset 作废旧令牌并生成新的。一个账号同时只有一个令牌。

@@ -1,12 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { SkillCategory, SkillEntry } from "./src/catalog";
+import type { SkillCategory } from "./src/catalog";
 
 type CategoryDefinition = SkillCategory & { skills: string[] };
 
 const blockIndicator = /^(?:>|\|)[+-]?\d*$/;
 
-export function readSkillCatalog(repoRoot: string): { skills: SkillEntry[]; categories: SkillCategory[] } {
+export function readSkillCatalog(repoRoot: string) {
   const skillsDir = path.join(repoRoot, "skills");
   const names = fs
     .readdirSync(skillsDir, { withFileTypes: true })

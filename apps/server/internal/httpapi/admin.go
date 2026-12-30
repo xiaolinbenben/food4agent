@@ -9,11 +9,20 @@ import (
 	"food4agent/apps/server/internal/response"
 	"food4agent/apps/server/internal/store"
 	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 )
 
-func registerAdminRoutes(engine *gin.RouterGroup, encryptionKey string, db *gorm.DB) {
-	engine.POST("/admin/login", func(c *gin.Context) {
+func registerAdminRoutes(engine *gin.RouterGroup, encryptionKey string, passwordHash []byte, db *gorm.DB) *gin.RouterGroup {
+	engine = engine.Group("/admin")
+	if len(passwordHash) == 0 || encryptionKey == "" {
+		engine.Use(func(c *gin.Context) {
+			response.Error(c, http.StatusServiceUnavailable, "管理端尚未初始化")
+			c.Abort()
+		})
+	}
+	encryptionKey = string(sessionMAC(encryptionKey, "admin-session:"+string(passwordHash)))
+	engine.POST("/login", func(c *gin.Context) {
 		var req struct {
 			Username string `json:"username"`
 			Password string `json:"password"`
@@ -22,14 +31,14 @@ func registerAdminRoutes(engine *gin.RouterGroup, encryptionKey string, db *gorm
 			response.Error(c, http.StatusBadRequest, "请求格式错误")
 			return
 		}
-		if strings.TrimSpace(req.Username) != adminUsername || req.Password != adminPassword {
+		if strings.TrimSpace(req.Username) != adminUsername || bcrypt.CompareHashAndPassword(passwordHash, []byte(req.Password)) != nil {
 			response.Error(c, http.StatusUnauthorized, "账号或密码错误")
 			return
 		}
 		writeSession(c, encryptionKey)
 		response.OK(c, gin.H{"username": adminUsername})
 	})
-	engine.GET("/admin/session", func(c *gin.Context) {
+	engine.GET("/session", func(c *gin.Context) {
 		name, ok := currentAdmin(c, encryptionKey)
 		if !ok {
 			response.Error(c, http.StatusUnauthorized, "未登录")
@@ -37,12 +46,12 @@ func registerAdminRoutes(engine *gin.RouterGroup, encryptionKey string, db *gorm
 		}
 		response.OK(c, gin.H{"username": name})
 	})
-	engine.POST("/admin/logout", func(c *gin.Context) {
+	engine.POST("/logout", func(c *gin.Context) {
 		clearSession(c)
 		response.OK(c, gin.H{})
 	})
 
-	admin := engine.Group("/admin")
+	admin := engine.Group("")
 	admin.Use(requireAdmin(encryptionKey))
 	settings := store.NewSettingStore(db)
 	admin.GET("/users", func(c *gin.Context) { listAdminUsers(c, db) })
@@ -76,13 +85,14 @@ func registerAdminRoutes(engine *gin.RouterGroup, encryptionKey string, db *gorm
 		}
 		response.OK(c, item)
 	})
-	admin.DELETE("/settings/:key", func(c *gin.Context) {
+	admin.POST("/settings/:key/delete", func(c *gin.Context) {
 		if err := settings.Delete(c.Request.Context(), c.Param("key")); err != nil {
 			response.Error(c, http.StatusInternalServerError, "删除系统配置失败")
 			return
 		}
 		response.OK(c, gin.H{})
 	})
+	return admin
 }
 
 func requireAdmin(encryptionKey string) gin.HandlerFunc {

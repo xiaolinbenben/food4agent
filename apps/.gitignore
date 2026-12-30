@@ -4,11 +4,13 @@ server/web/dist/public/*
 server/web/dist/admin/*
 !server/web/dist/admin/.gitkeep
 server/bin/
-deploy/.env
+/server/server
 .env
 .DS_Store
 *.tsbuildinfo
 server/data/
+server/data-local/
 *.db
 *.db-wal
 *.db-shm
+agents/bin/

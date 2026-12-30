@@ -13,10 +13,12 @@ import (
 )
 
 type API struct {
-	key      string
-	accounts store.AccountStore
-	skills   store.SkillStore
-	tokens   store.TokenStore
+	key           string
+	accounts      store.AccountStore
+	skills        store.SkillStore
+	tokens        store.TokenStore
+	settings      store.SettingStore
+	verifications store.EmailVerificationStore
 }
 
 func newAPI(cfg config.Config, db *gorm.DB) *API {
@@ -25,14 +27,16 @@ func newAPI(cfg config.Config, db *gorm.DB) *API {
 		root = config.SkillRoot(cfg.DatabasePath)
 	}
 	return &API{
-		key:      cfg.EncryptionKey,
-		accounts: store.NewAccountStore(db),
-		skills:   store.NewSkillStore(db, root),
-		tokens:   store.NewTokenStore(db, cfg.EncryptionKey),
+		key:           cfg.EncryptionKey,
+		accounts:      store.NewAccountStore(db),
+		skills:        store.NewSkillStore(db, root),
+		tokens:        store.NewTokenStore(db, cfg.EncryptionKey),
+		settings:      store.NewSettingStore(db),
+		verifications: store.NewEmailVerificationStore(db),
 	}
 }
 
-func (a *API) fail(c *gin.Context, err error) {
+func respondError(c *gin.Context, err error) {
 	var invalid *store.InvalidError
 	switch {
 	case errors.As(err, &invalid):

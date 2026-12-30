@@ -188,7 +188,7 @@ func TestSkillInfoCategoryVisibilityAndDelete(t *testing.T) {
 	if created.CategoryID != "" || created.CategoryLabel != "" {
 		t.Fatalf("default category = %s %s", created.CategoryID, created.CategoryLabel)
 	}
-	cleared := skillPayload(t, callJSON(handler, http.MethodPatch, "/backend-api/skills/product-search", `{"display_name":"选品","description":"找货","category":"未分类","visibility":"private"}`, acme))
+	cleared := skillPayload(t, callJSON(handler, http.MethodPost, "/backend-api/skills/product-search/update", `{"display_name":"选品","description":"找货","category":"未分类","visibility":"private"}`, acme))
 	if cleared.CategoryID != "" || cleared.CategoryLabel != "" {
 		t.Fatalf("uncategorized = %s %s", cleared.CategoryID, cleared.CategoryLabel)
 	}
@@ -202,7 +202,7 @@ func TestSkillInfoCategoryVisibilityAndDelete(t *testing.T) {
 		t.Fatalf("private anonymous status = %d", anonymous.Code)
 	}
 
-	updated := skillPayload(t, callJSON(handler, http.MethodPatch, "/backend-api/skills/product-search", `{"display_name":"选品","description":"找货","category":" 电商运营 ","visibility":"public"}`, acme))
+	updated := skillPayload(t, callJSON(handler, http.MethodPost, "/backend-api/skills/product-search/update", `{"display_name":"选品","description":"找货","category":" 电商运营 ","visibility":"public"}`, acme))
 	if updated.CategoryID != "ecommerce" || updated.CategoryLabel != "电商运营" || updated.DisplayName != "选品" || updated.Visibility != "public" {
 		t.Fatalf("preset update = %+v", updated)
 	}
@@ -215,7 +215,7 @@ func TestSkillInfoCategoryVisibilityAndDelete(t *testing.T) {
 		t.Fatalf("manifest = %s", manifest.Body.String())
 	}
 
-	custom := skillPayload(t, callJSON(handler, http.MethodPatch, "/backend-api/skills/product-search", `{"display_name":"选品","description":"找货","category":"内部资料","visibility":"private"}`, acme))
+	custom := skillPayload(t, callJSON(handler, http.MethodPost, "/backend-api/skills/product-search/update", `{"display_name":"选品","description":"找货","category":"内部资料","visibility":"private"}`, acme))
 	if custom.CategoryID != "内部资料" || custom.CategoryLabel != "内部资料" || custom.Visibility != "private" {
 		t.Fatalf("custom category = %+v", custom)
 	}
@@ -231,12 +231,12 @@ func TestSkillInfoCategoryVisibilityAndDelete(t *testing.T) {
 		t.Fatalf("other account saw the category: %s", otherList.Body.String())
 	}
 
-	slug := skillPayload(t, callJSON(handler, http.MethodPatch, "/backend-api/skills/product-search", `{"display_name":"选品","description":"找货","category":"my-tools","visibility":"public"}`, acme))
+	slug := skillPayload(t, callJSON(handler, http.MethodPost, "/backend-api/skills/product-search/update", `{"display_name":"选品","description":"找货","category":"my-tools","visibility":"public"}`, acme))
 	if slug.CategoryID != "my-tools" || slug.CategoryLabel != "my-tools" {
 		t.Fatalf("slug category = %+v", slug)
 	}
 
-	removed := callJSON(handler, http.MethodDelete, "/backend-api/skills/product-search", "", acme)
+	removed := callJSON(handler, http.MethodPost, "/backend-api/skills/product-search/delete", "", acme)
 	if removed.Code != http.StatusOK {
 		t.Fatalf("delete status = %d body = %s", removed.Code, removed.Body.String())
 	}
@@ -287,7 +287,7 @@ func registerAccount(t *testing.T, handler http.Handler, handle, password string
 
 func createSkill(t *testing.T, handler http.Handler, cookie, name, visibility string) {
 	t.Helper()
-	recorder := postJSON(handler, "/backend-api/skills", `{"name":"`+name+`","nickname":"`+name+`","description":"demo","visibility":"`+visibility+`"}`, cookie)
+	recorder := postSkillJSON(handler, "/backend-api/skills", `{"name":"`+name+`","nickname":"`+name+`","description":"demo","visibility":"`+visibility+`"}`, cookie)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("create status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -295,7 +295,7 @@ func createSkill(t *testing.T, handler http.Handler, cookie, name, visibility st
 
 func publishSkill(t *testing.T, handler http.Handler, cookie, name string) {
 	t.Helper()
-	recorder := postJSON(handler, "/backend-api/skills/"+name+"/publish", `{"changelog":"first"}`, cookie)
+	recorder := postSkillJSON(handler, "/backend-api/skills/"+name+"/publish", `{"changelog":"first"}`, cookie)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("publish status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -307,7 +307,7 @@ func saveDraft(t *testing.T, handler http.Handler, cookie, name, content string)
 	if err != nil {
 		t.Fatal(err)
 	}
-	recorder := postJSON(handler, "/backend-api/skills/"+name+"/draft", string(payload), cookie)
+	recorder := postSkillJSON(handler, "/backend-api/skills/"+name+"/draft", string(payload), cookie)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("draft status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -315,7 +315,7 @@ func saveDraft(t *testing.T, handler http.Handler, cookie, name, content string)
 
 func rollback(t *testing.T, handler http.Handler, cookie, name, hash string) {
 	t.Helper()
-	recorder := postJSON(handler, "/backend-api/skills/"+name+"/rollback", `{"content_hash":"`+hash+`"}`, cookie)
+	recorder := postSkillJSON(handler, "/backend-api/skills/"+name+"/rollback", `{"content_hash":"`+hash+`"}`, cookie)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("rollback status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
@@ -349,22 +349,13 @@ func createSkillKey(t *testing.T, handler http.Handler, cookie string) string {
 
 func revokeSkillKey(t *testing.T, handler http.Handler, cookie string) {
 	t.Helper()
-	recorder := postJSON(handler, "/backend-api/token/reset", `{}`, cookie)
+	recorder := postSkillJSON(handler, "/backend-api/token/reset", `{}`, cookie)
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("reset status = %d body = %s", recorder.Code, recorder.Body.String())
 	}
 }
 
-func uintString(value uint) string {
-	return strings.TrimPrefix(strings.ReplaceAll(jsonNumber(value), " ", ""), "")
-}
-
-func jsonNumber(value uint) string {
-	body, _ := json.Marshal(value)
-	return string(body)
-}
-
-func postJSON(handler http.Handler, path, body, cookie string) *httptest.ResponseRecorder {
+func postSkillJSON(handler http.Handler, path, body, cookie string) *httptest.ResponseRecorder {
 	return callJSON(handler, http.MethodPost, path, body, cookie)
 }
 
@@ -451,7 +442,7 @@ func TestProfilePageAndUserIDRules(t *testing.T) {
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "public") {
 		t.Fatalf("profile status = %d body = %q", page.Code, page.Body.String())
 	}
-	bad := postJSON(handler, "/backend-api/accounts/register", `{"user_id":"a--b","password":"password-ok"}`, "")
+	bad := postSkillJSON(handler, "/backend-api/accounts/register", `{"user_id":"a--b","password":"password-ok"}`, "")
 	if bad.Code != http.StatusBadRequest {
 		t.Fatalf("bad user id status = %d body = %s", bad.Code, bad.Body.String())
 	}
@@ -465,7 +456,7 @@ func TestKeepsLatestTenVersions(t *testing.T) {
 	for i := 0; i < 11; i++ {
 		content := fmt.Sprintf("---\nname: product-search\ndescription: v%d\n---\n\n# v%d\n", i, i)
 		saveDraft(t, handler, cookie, "product-search", content)
-		recorder := postJSON(handler, "/backend-api/skills/product-search/publish", fmt.Sprintf(`{"changelog":"v%d"}`, i), cookie)
+		recorder := postSkillJSON(handler, "/backend-api/skills/product-search/publish", fmt.Sprintf(`{"changelog":"v%d"}`, i), cookie)
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("publish %d status = %d body = %s", i, recorder.Code, recorder.Body.String())
 		}

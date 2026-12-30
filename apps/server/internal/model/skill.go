@@ -10,19 +10,33 @@ const (
 	SourcePublic      = "food4agent_public"
 )
 
-// Account 是 Skill 的所有者。UserID 是地址里的用户 ID，创建后保持稳定。Nickname 可以改。Email 先留空。
+// Account 是 Skill 的所有者。UserID 是地址里的用户 ID，创建后保持稳定。Nickname 可以改。
 type Account struct {
-	ID           uint   `gorm:"primaryKey"`
-	UserID       string `gorm:"size:39;uniqueIndex;not null"`
-	Nickname     string `gorm:"size:80;not null"`
-	Email        string `gorm:"size:255;not null;default:''"`
-	AvatarURL    string `gorm:"size:500;not null"`
-	PasswordHash string `gorm:"size:100;not null"`
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	ID              uint   `gorm:"primaryKey"`
+	UserID          string `gorm:"size:39;uniqueIndex;not null"`
+	Nickname        string `gorm:"size:80;not null"`
+	Email           string `gorm:"size:255;not null;default:''"`
+	EmailVerifiedAt *time.Time
+	AvatarURL       string `gorm:"size:500;not null"`
+	PasswordHash    string `gorm:"size:100;not null"`
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 func (Account) TableName() string { return "accounts" }
+
+// EmailVerification stores a single-use code for binding an account email.
+type EmailVerification struct {
+	ID        uint      `gorm:"primaryKey"`
+	AccountID uint      `gorm:"not null;index"`
+	Email     string    `gorm:"size:255;not null"`
+	TokenHash string    `gorm:"size:64;uniqueIndex;not null"`
+	ExpiresAt time.Time `gorm:"not null;index"`
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
+func (EmailVerification) TableName() string { return "email_verifications" }
 
 // Skill 直接归属于一个账号。同一账号下名称唯一，不同账号可以同名。
 type Skill struct {
@@ -66,7 +80,7 @@ type SkillVersion struct {
 
 func (SkillVersion) TableName() string { return "skill_versions" }
 
-// SkillToken 只保存 Skill Key 的哈希。完整 Key 只在创建时返回一次。
+// SkillToken 保存查找用的哈希和供账号所有者查看的加密令牌。
 type SkillToken struct {
 	ID         uint   `gorm:"primaryKey"`
 	OwnerID    uint   `gorm:"not null;index"`

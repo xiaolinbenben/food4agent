@@ -22,7 +22,7 @@ func Zip(files []File) ([]byte, error) {
 	}
 	entries := make([]entry, 0, len(sorted))
 	for _, file := range sorted {
-		if err := ValidateRelPath(file.Path); err != nil {
+		if err := ValidateFilePath(file.Path); err != nil {
 			return nil, err
 		}
 		if len(file.Data) > int(^uint32(0)) {

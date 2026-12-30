@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Search, X } from "lucide-react";
-import { AgentAPI, Command } from "@/components/agent-api";
+import { AgentAPI, ApiDocs, Command } from "@/components/agent-api";
 import { SkillCategoryNav, catalogHref } from "@/components/skill-category-nav";
 import { SkillCopyButton } from "@/components/skill-copy-button";
 import { SkillView } from "@/components/skill-view";
@@ -11,10 +11,11 @@ import { FAQAccordion } from "@/components/blocks/faq-section";
 import { FooterSimple } from "@/components/blocks/footer-section";
 import { HeroCentered } from "@/components/blocks/hero-section";
 import { BrandLogo, SiteHeader, siteNavLinks } from "@/components/brand-logo";
-import { categories, repoUrl, siteOrigin, siteSkillUrl, skills, type SkillEntry } from "@/catalog";
+import { CatalogContext, useCatalog, repoUrl, siteOrigin, siteSkillUrl, type Catalog, type SkillEntry } from "@/catalog";
 import { ConsoleApp } from "@/console/ConsoleApp";
 import { parseConsolePath } from "@/console/paths";
 import { accountHomeHref, followAccountHome, useSession } from "@/console/session";
+import GeoApp from "@/geo/GeoApp";
 
 function currentPath() {
   const path = window.location.pathname.replace(/\/+$/, "");
@@ -30,12 +31,59 @@ function skillNameFromPath(path: string) {
 }
 
 export default function App() {
+  if (currentPath() === "/geo" || currentPath().startsWith("/geo/")) return <GeoApp />;
   const consoleRoute = parseConsolePath(currentPath());
   if (consoleRoute) return <ConsoleApp route={consoleRoute} />;
-  return <PublicSite />;
+  if (currentPath() === "/api" || currentPath() === "/api/docs") return <PublicSite />;
+  return <CatalogSite />;
+}
+
+function CatalogSite() {
+  const path = currentPath();
+  const requiresCatalog = path === "/skills" || Boolean(skillNameFromPath(path));
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (!requiresCatalog) return;
+    const abort = new AbortController();
+    const params = new URLSearchParams();
+    if (path === "/skills") {
+      params.set("page", String(requestedPage()));
+      params.set("size", String(catalogPageSize));
+      const search = new URLSearchParams(window.location.search);
+      for (const key of ["category", "q"]) {
+        const value = search.get(key);
+        if (value) params.set(key, value);
+      }
+    } else {
+      params.set("name", skillNameFromPath(path));
+    }
+    fetch(`/registry/skills.json?${params}`, { signal: abort.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        if (!Array.isArray(data.skills) || !Array.isArray(data.categories)) throw new Error();
+        setCatalog({
+          skills: data.skills,
+          categories: data.categories,
+          pagination: data.pagination ? {
+            page: Number(data.pagination.page),
+            pageSize: Number(data.pagination.page_size),
+            pageCount: Number(data.pagination.page_count),
+            total: Number(data.pagination.total),
+          } : undefined,
+        });
+      })
+      .catch(() => { if (!abort.signal.aborted) setFailed(true); });
+    return () => abort.abort();
+  }, [path, requiresCatalog]);
+  if (!requiresCatalog) return <PublicSite />;
+  if (!catalog) return <><SiteHeader /><main className="site-container py-8" role="status">{failed ? <>公共技能暂时无法加载。<a className="underline" href={window.location.href}>重试</a></> : "正在加载技能…"}</main></>;
+  return <CatalogContext.Provider value={catalog}><PublicSite /></CatalogContext.Provider>;
 }
 
 function PublicSite() {
+  const { skills } = useCatalog();
   const path = currentPath();
   const skillName = skillNameFromPath(path);
   const skill = skills.find((item) => item.name === skillName) ?? null;
@@ -45,11 +93,12 @@ function PublicSite() {
       "/": "food4agent · AI Agent 资源平台",
       "/skills": "food4agent · 全部技能",
       "/api": "food4agent · Agent API",
+      "/api/docs": "food4agent · API 接入文档",
     };
     document.title = skill ? `food4agent · ${skill.name}` : (titles[path] ?? "food4agent");
   }, [path, skill]);
 
-  const known = path === "/" || path === "/api" || path === "/skills" || skill !== null;
+  const known = path === "/" || path === "/api" || path === "/api/docs" || path === "/skills" || skill !== null;
 
   return (
     <div className="min-h-screen bg-background text-foreground">
@@ -58,6 +107,7 @@ function PublicSite() {
         {path === "/" && <Home />}
         {path === "/skills" && <SkillCatalog />}
         {path === "/api" && <AgentAPI />}
+        {path === "/api/docs" && <ApiDocs />}
         {skill && <SkillPage skill={skill} />}
         {!known && <Missing />}
       </main>
@@ -75,12 +125,10 @@ function Home() {
         title="AI Agent"
         titleHighlight="资源平台"
         description="查找和托管技能，查阅 Wiki，调用 Agent API。"
-        primaryAction={{ label: "查看技能", href: "/skills" }}
-        secondaryAction={{ label: "我的主页", href: homeHref, onClick: openHome }}
       />
 
-      <section className="px-4 pb-8 md:px-8">
-        <div className="mx-auto grid w-full max-w-[1440px] gap-6 md:grid-cols-2 xl:grid-cols-4">
+      <section className="pb-8">
+        <div className="site-container grid gap-6 md:grid-cols-2 xl:grid-cols-4">
           <Card interactive>
             <a href="/skills" className="block h-full">
               <CardHeader>
@@ -88,7 +136,7 @@ function Home() {
                 <CardTitle>查找公共技能</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-muted-foreground">按分类或关键词查找 {skills.length} 个技能，复制命令即可安装。</p>
+                <p className="text-muted-foreground">按分类或关键词查找公共技能，复制命令即可安装。</p>
               </CardContent>
             </a>
           </Card>
@@ -110,18 +158,18 @@ function Home() {
                 <CardTitle className="normal-case">智能体能力扩展接口</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-muted-foreground">免费检索公共技能、缩放图片、生成邮件草稿。可在线试用。</p>
+                <p className="text-muted-foreground">查找公共技能检索、图片缩放和邮件草稿接口，复制单个接口的接入文档。</p>
               </CardContent>
             </a>
           </Card>
           <Card interactive>
-            <a href="/wiki" className="block h-full">
+            <a href="/geo" className="block h-full">
               <CardHeader>
-                <CardDescription>/wiki</CardDescription>
+                <CardDescription>/geo</CardDescription>
                 <CardTitle className="normal-case">GEO 内容收录</CardTitle>
               </CardHeader>
               <CardContent>
-                <p className="text-muted-foreground">浏览已收录的条目，查阅技能安装、发布与更新指南。</p>
+                <p className="text-muted-foreground">提交产品链接或产品信息，查看 GEO 案例，跟踪 AI 查看和引用次数。</p>
               </CardContent>
             </a>
           </Card>
@@ -157,8 +205,8 @@ function Home() {
             answer: "在技能编辑页打开「查看历史版本」，找到可用的版本，点击「回滚到这个版本」。平台保留最近 10 个发布版本。回滚会切换当前发布版本，本地副本需要重新安装。",
           },
           {
-            question: "怎么让 Agent 自动发现技能和免费接口？",
-            answer: <>把<a href="/.well-known/agent-skills/index.json">公共技能索引</a>或<a href="/api/openapi.json">OpenAPI 文档</a>发给 Agent。索引只含站点收录的公共技能。也可以在 <a href="/api">Agent API</a> 页面试用检索、图片缩放和邮件草稿，或从 <a href="/wiki">Wiki</a> 查阅操作指南。</>,
+            question: "怎么让 Agent 发现技能、接入免费接口？",
+            answer: <>把<a href="/.well-known/agent-skills/index.json">公共技能索引</a>发给 Agent 即可发现技能。接入接口时，在 <a href="/api">API 目录</a>中搜索所需功能，打开<a href="/api/docs">接入文档</a>，复制该接口的完整说明发给 Agent。</>,
           },
         ]}
       />
@@ -225,26 +273,29 @@ function CatalogPager({ pathname, page, pageCount, categoryId, query, className 
   );
 }
 
-const categoryOptions = [
-  { id: "", label: "全部", count: skills.length },
-  ...categories.map((category) => ({ ...category, count: skills.filter((skill) => skill.categoryId === category.id).length })),
-];
-
 function SkillCatalog() {
+  const { skills, categories, pagination } = useCatalog();
+  const categoryOptions = [
+    { id: "", label: "全部", count: pagination?.total ?? skills.length },
+    ...categories.map((category) => ({ ...category, count: category.count ?? 0 })),
+  ];
+
   const params = new URLSearchParams(window.location.search);
   const requestedCategory = params.get("category");
   const query = (params.get("q") ?? "").trim();
-  const terms = query.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const category = categories.find((item) => item.id === requestedCategory);
   const invalidCategory = requestedCategory !== null && !category;
-  const filtered = (invalidCategory ? [] : category ? skills.filter((skill) => skill.categoryId === category.id) : skills).filter((skill) => {
-    const text = `${skill.name} ${skill.summary}`.toLocaleLowerCase();
-    return terms.every((term) => text.includes(term));
-  });
-  const slice = pageSlice(filtered, requestedPage());
+  const filtered = invalidCategory ? [] : skills;
+  const slice = pagination ? {
+    items: filtered,
+    page: pagination.page,
+    pageCount: pagination.pageCount,
+    start: (pagination.page - 1) * pagination.pageSize,
+    total: pagination.total,
+  } : pageSlice(filtered, requestedPage());
   return (
-    <section className="px-4 pt-6 pb-10 [overflow-wrap:anywhere] md:px-8 md:pt-8">
-      <div className="mx-auto w-full max-w-[1440px]">
+    <section className="pt-6 pb-10 [overflow-wrap:anywhere] md:pt-8">
+      <div className="site-container">
         <div className="mb-5 space-y-2">
           <p className="text-sm font-bold uppercase tracking-widest text-primary">/skills</p>
           <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-8">
@@ -286,6 +337,7 @@ function SkillCatalog() {
 }
 
 function SkillCategoryLink({ categoryId, query = "" }: { categoryId: string; query?: string }) {
+  const { categories } = useCatalog();
   const category = categories.find((item) => item.id === categoryId)!;
   return (
     <a href={catalogHref("/skills", 1, category.id, query)} className={badgeVariants({ variant: "outline" })}>
@@ -295,6 +347,7 @@ function SkillCategoryLink({ categoryId, query = "" }: { categoryId: string; que
 }
 
 function SkillPage({ skill }: { skill: SkillEntry }) {
+  const { categories } = useCatalog();
   const [manifest, setManifest] = useState<{ version: string; files: { path: string; size: number }[] } | null | undefined>(undefined);
   useEffect(() => {
     let cancelled = false;
@@ -307,16 +360,16 @@ function SkillPage({ skill }: { skill: SkillEntry }) {
   const category = categories.find((item) => item.id === skill.categoryId);
   const root = `/registry/skills/${skill.name}`;
   return (
-    <section className="px-4 py-16 md:px-8">
-      <div className="mx-auto w-full max-w-[1440px]">
+    <section className="py-16">
+      <div className="site-container">
         <SkillView
-          leading={<p className="text-sm font-bold uppercase tracking-widest text-primary"><a href="/skills">全部技能</a></p>}
+          leading={<p className="text-sm font-bold uppercase tracking-widest text-primary"><a href="/skills">全部技能</a> · {skill.downloads.toLocaleString()} 次下载</p>}
           title={skill.name}
           category={category ? { href: catalogHref("/skills", 1, category.id), label: category.label } : undefined}
           description={skill.summary}
           installURL={siteSkillUrl(skill.name)}
           version={manifest?.version ?? ""}
-          files={(manifest?.files ?? []).map((file) => ({ path: file.path, size: file.size, href: `${root}/${file.path}` }))}
+          files={(manifest?.files ?? []).map((file) => ({ path: file.path, size: file.size, href: `${root}/${file.path.split("/").map(encodeURIComponent).join("/")}${file.path === "manifest.json" ? "?raw=1" : ""}` }))}
           filesStatus={manifest === undefined ? "loading" : manifest ? "ready" : "missing"}
           manifestHref={manifest ? `${root}/manifest.json` : undefined}
           emptyLabel="文件暂时读不到。"
@@ -336,6 +389,7 @@ function SkillCard({ skill, query }: { skill: SkillEntry; query: string }) {
               <a href={`/skills/${skill.name}`} className="hover:underline">{skill.name}</a>
             </CardTitle>
             <SkillCategoryLink categoryId={skill.categoryId} query={query} />
+            <span className="text-sm text-muted-foreground">{skill.downloads.toLocaleString()} 次下载</span>
           </div>
           <p className="line-clamp-2 text-sm leading-relaxed text-muted-foreground">{skill.summary}</p>
         </div>
@@ -347,8 +401,8 @@ function SkillCard({ skill, query }: { skill: SkillEntry; query: string }) {
 
 function Missing() {
   return (
-    <section className="px-4 py-20 md:px-8">
-      <div className="mx-auto w-full max-w-[1440px] space-y-4">
+    <section className="py-20">
+      <div className="site-container space-y-4">
         <h1 className="text-3xl font-black tracking-tight">没有这个页面</h1>
         <p className="text-muted-foreground">可以浏览公共技能或查阅 Wiki。</p>
         <div className="flex flex-wrap gap-3">

@@ -10,15 +10,18 @@ import (
 
 func openTest(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, cleanup, err := OpenIsolated()
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
 	if err != nil {
 		t.Fatalf("打开测试库失败: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := cleanup(); err != nil {
+		if err := Close(db); err != nil {
 			t.Errorf("清理测试库失败: %v", err)
 		}
 	})
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
 	return db
 }
 
@@ -45,11 +48,34 @@ func TestMigrateAndReadBack(t *testing.T) {
 	}
 
 	var setting model.SystemSetting
-	if err := db.Where("key = ?", "mail.smtp_address").First(&setting).Error; err != nil {
+	if err := db.Where("key = ?", "SMTP_PORT").First(&setting).Error; err != nil {
 		t.Fatal(err)
 	}
-	if setting.Description == "" {
+	if setting.Description == "" || setting.Value != "465" {
 		t.Fatal("default system setting was not seeded")
+	}
+}
+
+func TestMigrateObservationStart(t *testing.T) {
+	db := openTest(t)
+	skill := model.PublicSkill{Name: "existing", Status: model.PublicStatusPublished}
+	if err := db.Create(&skill).Error; err != nil {
+		t.Fatal(err)
+	}
+	migrate := func() model.PublicSkill {
+		t.Helper()
+		if err := Migrate(db); err != nil {
+			t.Fatal(err)
+		}
+		var got model.PublicSkill
+		if err := db.First(&got, "name = ?", skill.Name).Error; err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	first, second := migrate(), migrate()
+	if first.ObservedAt == nil || second.ObservedAt == nil || !first.ObservedAt.Equal(*second.ObservedAt) {
+		t.Fatal("expected a single observation start across migrations")
 	}
 }
 
@@ -82,5 +108,27 @@ func TestRenameAccountColumns(t *testing.T) {
 	}
 	if account.Nickname != "林" || account.Email != "" {
 		t.Fatalf("account = %+v", account)
+	}
+}
+
+func TestGeoMigrationKeepsExistingOrdersUnassigned(t *testing.T) {
+	db := openTest(t)
+	if err := db.Migrator().DropIndex(&model.Campaign{}, "OwnerID"); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"owner_id", "plan_name"} {
+		if err := db.Exec("ALTER TABLE campaigns DROP COLUMN " + field).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Exec(`INSERT INTO campaigns (public_code, out_trade_no, product_url, plan, amount_cents, status) VALUES ('0123456789abcdef','original','https://example.com','basic',5990,'paid')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := Migrate(db); err != nil {
+		t.Fatal(err)
+	}
+	var order model.Campaign
+	if err := db.First(&order).Error; err != nil || order.OwnerID != 0 || order.OutTradeNo != "original" || order.Status != model.CampaignPaid || order.AmountCents != 5990 {
+		t.Fatalf("legacy order was not preserved: %v", err)
 	}
 }

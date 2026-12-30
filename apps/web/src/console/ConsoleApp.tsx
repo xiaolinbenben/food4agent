@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type FormEvent, type MouseEvent, type ReactNode } from "react";
 import { Check, Copy, Eye, EyeOff, Search, X } from "lucide-react";
 import { SkillCategoryNav, catalogHref } from "@/components/skill-category-nav";
 import { SkillCopyButton } from "@/components/skill-copy-button";
@@ -11,10 +11,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { SiteHeader } from "@/components/brand-logo";
-import { categories } from "@/catalog";
+import { usePresets } from "@/catalog";
 import {
   createSkill,
   deleteSkill,
+  fetchEmailCaptcha,
+  fetchGeoOrders,
   fetchManifest,
   fetchSkill,
   fetchSkills,
@@ -24,17 +26,20 @@ import {
   logoutAccount,
   publishSkill,
   registerAccount,
+  requestEmailVerification,
   resetToken,
   rollbackSkill,
   saveDraft,
   updateSkill,
   uploadZip,
   type PublicManifest,
+  type GeoOrderSummary,
   type SkillChange,
   type SkillDetail,
   type SkillFile,
   type SkillSummary,
   type SkillVersion,
+  verifyEmailCode,
 } from "@/console/api";
 import type { ConsoleRoute } from "@/console/paths";
 import { useSession } from "@/console/session";
@@ -44,9 +49,9 @@ export function ConsoleApp({ route }: { route: ConsoleRoute }) {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <SiteHeader />
-      <main className="px-4 py-8 md:px-8">
-        <div className={`mx-auto w-full ${route.kind === "edit" ? "max-w-[1600px]" : "max-w-[1440px]"}`}>
-          {route.kind === "login" && <LoginPage />}
+      <main className="py-8">
+        <div className="site-container">
+          {(route.kind === "login" || route.kind === "register") && <LoginPage initialMode={route.kind} />}
           {route.kind === "profile" && <ProfilePage userId={route.userId} />}
           {route.kind === "token" && <TokenPage userId={route.userId} />}
           {route.kind === "list" && <SkillListPage userId={route.userId} />}
@@ -61,7 +66,7 @@ export function ConsoleApp({ route }: { route: ConsoleRoute }) {
   );
 }
 
-function useOwner(userId: string) {
+function useOwner() {
   const session = useSession();
   useEffect(() => {
     if (session.status === "guest") {
@@ -100,22 +105,28 @@ function PageHead({ userId, items = [], title, actions }: { userId: string; item
   );
 }
 
-function LoginPage() {
+function LoginPage({ initialMode = "login" }: { initialMode?: "login" | "register" }) {
   const session = useSession();
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const [mode, setMode] = useState<"login" | "register">(() => (
+    new URLSearchParams(window.location.search).get("mode") === "register" ? "register" : initialMode
+  ));
   const [userId, setUserId] = useState("");
   const [nickname, setNickname] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const next = safeNext(new URLSearchParams(window.location.search).get("next"));
-
   useLayoutEffect(() => {
-    if (session.status === "in" && session.account) {
+    if (session.status === "in" && session.account?.email_verified) {
       window.location.replace(next || `/${session.account.user_id}`);
     }
   }, [session, next]);
 
+  if (session.status === "loading") return <p className="font-bold">加载中</p>;
+  if (session.status === "in" && session.account && !session.account.email_verified) {
+    return <EmailVerificationPanel account={session.account} next={next} />;
+  }
   if (session.status !== "guest") return null;
 
   async function submit(event: FormEvent) {
@@ -125,8 +136,12 @@ function LoginPage() {
     try {
       const account = mode === "login"
         ? await loginAccount(userId, password)
-        : await registerAccount(userId, nickname, password);
-      window.location.href = next || `/${account.user_id}`;
+        : await registerAccount(userId, nickname, password, email);
+      if (account.email_verified) {
+        window.location.href = next || `/${account.user_id}`;
+      } else {
+        window.location.reload();
+      }
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "登录失败");
       setSubmitting(false);
@@ -143,6 +158,7 @@ function LoginPage() {
         <form className="space-y-4" onSubmit={(event) => void submit(event)}>
           <Field label="用户 ID" value={userId} onChange={setUserId} autoComplete="username" />
           {mode === "register" && <Field label="昵称" value={nickname} onChange={setNickname} />}
+          {mode === "register" && <Field label="邮箱" value={email} onChange={setEmail} type="email" autoComplete="email" placeholder="you@example.com" required />}
           <Field label="密码" value={password} onChange={setPassword} type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} />
           {error && <ErrorText>{error}</ErrorText>}
           <Button type="submit" disabled={submitting} className="w-full">{submitting ? "提交中" : mode === "login" ? "登录" : "注册"}</Button>
@@ -150,6 +166,92 @@ function LoginPage() {
         <button className="mt-4 text-sm font-bold underline" type="button" onClick={() => setMode(mode === "login" ? "register" : "login")}>
           {mode === "login" ? "没有账号，去注册" : "已有账号，去登录"}
         </button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function EmailVerificationPanel({ account, next }: { account: NonNullable<ReturnType<typeof useSession>["account"]>; next: string }) {
+  const [email, setEmail] = useState(account.email);
+  const [captchaId, setCaptchaId] = useState("");
+  const [captchaImage, setCaptchaImage] = useState("");
+  const [captchaValue, setCaptchaValue] = useState("");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const refreshCaptcha = () => {
+    setCaptchaValue("");
+    void fetchEmailCaptcha().then((captcha) => {
+      setCaptchaId(captcha.captcha_id);
+      setCaptchaImage(captcha.image);
+    }).catch((caught) => setError(caught instanceof Error ? caught.message : "验证码加载失败"));
+  };
+
+  useEffect(() => { refreshCaptcha(); }, []);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setLoading(true);
+    setError("");
+    setMessage("");
+    try {
+      await requestEmailVerification(email.trim(), captchaId, captchaValue.trim());
+      setVerificationCode("");
+      setMessage("验证邮件已发送，请检查收件箱并输入 6 位验证码。");
+      refreshCaptcha();
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "验证邮件发送失败");
+      refreshCaptcha();
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function verify(event: MouseEvent<HTMLButtonElement>) {
+    event.preventDefault();
+    const code = verificationCode.trim();
+    if (!/^\d{6}$/.test(code)) {
+      setError("请输入 6 位邮箱验证码");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    try {
+      const verified = await verifyEmailCode(code);
+      window.location.href = next || `/${verified.user_id}`;
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "邮箱验证失败");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <Card className="mx-auto max-w-md">
+      <CardHeader>
+        <CardTitle>验证邮箱</CardTitle>
+      </CardHeader>
+      <CardContent>
+        <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+          <Field label="邮箱" value={email} onChange={setEmail} type="email" autoComplete="email" placeholder="you@example.com" />
+          <div className="space-y-2">
+            <span className="text-sm font-bold">图片验证码</span>
+            <div className="flex flex-wrap items-center gap-3">
+              {captchaImage ? <img src={captchaImage} alt="图片验证码" className="h-20 w-60 border-3 border-foreground bg-white object-contain" /> : <span className="h-20 w-60 border-3 border-foreground bg-muted" />}
+              <Button type="button" variant="outline" onClick={refreshCaptcha}>换一张</Button>
+            </div>
+            <Field label="验证码答案" value={captchaValue} onChange={setCaptchaValue} inputMode="numeric" maxLength={4} />
+          </div>
+          <Field label="邮箱验证码" value={verificationCode} onChange={setVerificationCode} inputMode="numeric" maxLength={6} autoComplete="one-time-code" placeholder="请输入 6 位验证码" />
+          {message && <p className="text-sm font-bold text-green-700">{message}</p>}
+          {error && <ErrorText>{error}</ErrorText>}
+          <div className="flex flex-col gap-3 sm:flex-row">
+            <Button type="submit" disabled={loading || !captchaId} className="w-full">{loading ? "发送中" : "发送验证邮件"}</Button>
+            <Button type="button" variant="outline" disabled={loading} onClick={(event) => void verify(event)} className="w-full">{loading ? "验证中" : "提交验证码"}</Button>
+          </div>
+        </form>
       </CardContent>
     </Card>
   );
@@ -164,6 +266,9 @@ function ProfilePage({ userId }: { userId: string }) {
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [ready, setReady] = useState(false);
+  const [geoOrders, setGeoOrders] = useState<GeoOrderSummary[]>([]);
+  const [geoReady, setGeoReady] = useState(false);
+  const [geoError, setGeoError] = useState("");
 
   useEffect(() => {
     if (!owner) return;
@@ -180,6 +285,10 @@ function ProfilePage({ userId }: { userId: string }) {
         setError(caught instanceof Error ? caught.message : "加载失败");
         setReady(true);
       });
+    void fetchGeoOrders()
+      .then((result) => setGeoOrders(result.campaigns.slice(0, 3)))
+      .catch((caught) => setGeoError(caught instanceof Error ? caught.message : "GEO 内容加载失败"))
+      .finally(() => setGeoReady(true));
     return () => { cancelled = true; };
   }, [owner]);
 
@@ -193,6 +302,7 @@ function ProfilePage({ userId }: { userId: string }) {
           <>
             <a className={buttonVariants()} href={`/${userId}/skills`}>技能</a>
             {owner && <a className={buttonVariants({ variant: "outline" })} href={`/${userId}/token`}>令牌</a>}
+            {owner && <a className={buttonVariants({ variant: "outline" })} href="/geo/orders">GEO</a>}
             {owner && <Button variant="outline" onClick={() => void logoutAccount().then(() => { window.location.href = "/login"; })}>退出</Button>}
           </>
         )}
@@ -201,10 +311,43 @@ function ProfilePage({ userId }: { userId: string }) {
         <>
           {error && <ErrorText>{error}</ErrorText>}
           <ProfileSkills userId={userId} skills={skills} token={token} ready={ready} onCopyError={setError} />
+          <ProfileGeo orders={geoOrders} ready={geoReady} error={geoError} />
           <ProfileToken userId={userId} token={token} />
         </>
       )}
     </div>
+  );
+}
+
+function ProfileGeo({ orders, ready, error }: { orders: GeoOrderSummary[]; ready: boolean; error: string }) {
+  return (
+    <section className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-black uppercase">GEO</h2>
+          <p className="text-sm text-muted-foreground">最近 3 个 GEO 订单和 AI 查看、引用效果。打开订单即可编辑产品资料。</p>
+        </div>
+        <a className={buttonVariants({ variant: "outline", size: "sm" })} href="/geo/orders">查看全部</a>
+      </div>
+      {error ? <ErrorText>{error}</ErrorText> : !ready ? (
+        <p className="border-3 border-foreground bg-card p-6 shadow-[4px_4px_0px_hsl(var(--shadow-color))]">加载中</p>
+      ) : orders.length === 0 ? (
+        <p className="border-3 border-foreground bg-card p-6 shadow-[4px_4px_0px_hsl(var(--shadow-color))]">还没有 GEO 订单。</p>
+      ) : (
+        <div className="grid gap-4 md:grid-cols-3">
+          {orders.map((order) => (
+            <div key={order.public_code} className="border-3 border-foreground bg-card p-5 shadow-[4px_4px_0px_hsl(var(--shadow-color))]">
+              <a href={order.effect_path} className="block bk-interactive">
+                <p className="truncate text-lg font-black">{order.product_name || order.product_url || "未命名产品"}</p>
+                <p className="mt-2 text-sm font-bold">{order.plan_name} · {order.status_text}</p>
+                <p className="mt-3 text-sm text-muted-foreground">AI 查看 {order.ai_view_count} 次 · 引用 {order.ai_citation_count} 次</p>
+              </a>
+              <a className={`${buttonVariants({ variant: "outline", size: "sm" })} mt-4`} href={order.effect_path}>编辑 GEO 资料</a>
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -239,7 +382,7 @@ function ProfileToken({ userId, token }: { userId: string; token: string }) {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 className="text-xl font-black uppercase">令牌</h2>
-          <p className="text-sm text-muted-foreground">通过令牌访问账号下的全部私有技能。</p>
+          <p className="text-sm text-muted-foreground">使用令牌调用 Agent API 或读取账号下的全部私有技能。</p>
         </div>
         <a className={buttonVariants({ variant: "outline", size: "sm" })} href={`/${userId}/token`}>管理令牌</a>
       </div>
@@ -269,7 +412,7 @@ function maskToken(token: string) {
 }
 
 function TokenPage({ userId }: { userId: string }) {
-  const session = useOwner(userId);
+  const session = useOwner();
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
@@ -310,7 +453,7 @@ function TokenPage({ userId }: { userId: string }) {
           </>
         )}
       />
-      <p className="text-sm text-muted-foreground">每个账号只有一个令牌，注册时自动生成，可以访问这个账号下的全部私有技能。重置后，旧令牌和带旧令牌的链接会失效。</p>
+      <p className="text-sm text-muted-foreground">每个账号只有一个令牌，注册时自动生成，可调用 Agent API 和读取全部私有技能。重置后，请更新 API 请求头和私有技能链接中的令牌。</p>
       {error && <ErrorText>{error}</ErrorText>}
       <p className="break-all border-3 border-foreground bg-background p-4 font-mono text-sm shadow-[4px_4px_0px_hsl(var(--shadow-color))]">{token || "加载中"}</p>
     </div>
@@ -318,7 +461,8 @@ function TokenPage({ userId }: { userId: string }) {
 }
 
 function SkillListPage({ userId }: { userId: string }) {
-  const session = useOwner(userId);
+  const categories = usePresets();
+  const session = useOwner();
   const [skills, setSkills] = useState<SkillSummary[]>([]);
   const [token, setToken] = useState("");
   const [error, setError] = useState("");
@@ -393,7 +537,7 @@ function SkillListPage({ userId }: { userId: string }) {
 
 
 function NewSkillPage({ userId }: { userId: string }) {
-  const session = useOwner(userId);
+  const session = useOwner();
   const [name, setName] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [description, setDescription] = useState("");
@@ -589,7 +733,8 @@ function SkillDetailPage({ userId, name, token }: { userId: string; name: string
 }
 
 function SkillEditorPage({ userId, name }: { userId: string; name: string }) {
-  const session = useOwner(userId);
+  const categories = usePresets();
+  const session = useOwner();
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [files, setFiles] = useState<SkillFile[]>([]);
   const [selected, setSelected] = useState("SKILL.md");
@@ -787,7 +932,7 @@ function SkillEditorPage({ userId, name }: { userId: string; name: string }) {
 }
 
 function VersionsPage({ userId, name }: { userId: string; name: string }) {
-  const session = useOwner(userId);
+  const session = useOwner();
   const [versions, setVersions] = useState<SkillVersion[]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
@@ -823,7 +968,7 @@ function VersionsPage({ userId, name }: { userId: string; name: string }) {
 }
 
 function PublishPage({ userId, name }: { userId: string; name: string }) {
-  const session = useOwner(userId);
+  const session = useOwner();
   const [detail, setDetail] = useState<SkillDetail | null>(null);
   const [changelog, setChangelog] = useState("");
   const [error, setError] = useState("");
@@ -903,11 +1048,11 @@ function MissingSkill() {
   );
 }
 
-function Field({ label, value, onChange, type = "text", autoComplete, placeholder }: { label: string; value: string; onChange: (value: string) => void; type?: string; autoComplete?: string; placeholder?: string }) {
+function Field({ label, value, onChange, type = "text", autoComplete, placeholder, inputMode, maxLength, required }: { label: string; value: string; onChange: (value: string) => void; type?: string; autoComplete?: string; placeholder?: string; inputMode?: ComponentProps<"input">["inputMode"]; maxLength?: number; required?: boolean }) {
   return (
     <label className="block space-y-2 text-sm font-bold">
       <span className="uppercase">{label}</span>
-      <Input value={value} type={type} autoComplete={autoComplete} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />
+      <Input value={value} type={type} inputMode={inputMode} autoComplete={autoComplete} placeholder={placeholder} maxLength={maxLength} required={required} onChange={(event) => onChange(event.target.value)} />
     </label>
   );
 }

@@ -7,11 +7,11 @@ import (
 )
 
 type Category struct {
-	ID    string
-	Label string
+	ID    string `json:"id"`
+	Label string `json:"label"`
 }
 
-// Presets 与 skills/categories.json 的 id、label 顺序一致。账号可以另建分类，但不会改这份清单。
+// Presets 是公共分类，也是个人 Skill 的预置分类。账号可以另建分类，但不会改这份清单。
 var Presets = []Category{
 	{ID: "office", Label: "办公协作"},
 	{ID: "documents", Label: "文档表格"},
@@ -68,26 +68,5 @@ func Resolve(raw string) (string, error) {
 			return preset.ID, nil
 		}
 	}
-	if validID(raw) {
-		return raw, nil
-	}
 	return raw, nil
-}
-
-func validID(value string) bool {
-	if value == "" {
-		return false
-	}
-	for i, r := range value {
-		switch {
-		case r >= 'a' && r <= 'z':
-		case r >= '0' && r <= '9' || r == '-':
-			if i == 0 {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-	return true
 }

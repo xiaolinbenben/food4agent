@@ -19,7 +19,3 @@ func OK(c *gin.Context, data any) {
 func Error(c *gin.Context, status int, message string) {
 	c.JSON(status, Envelope{Success: false, Message: message, Data: map[string]any{}})
 }
-
-func Write(c *gin.Context, status int, body Envelope) {
-	c.JSON(status, body)
-}

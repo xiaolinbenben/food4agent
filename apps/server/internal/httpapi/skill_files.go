@@ -197,6 +197,7 @@ func (a *API) serveSkillFile(c *gin.Context, skill model.Skill, loc skillLocatio
 		c.Header("Cache-Control", "no-cache")
 	}
 	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 	c.Data(http.StatusOK, contentType(loc.File), data)
 }
 

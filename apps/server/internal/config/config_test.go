@@ -49,3 +49,17 @@ func TestLoad(t *testing.T) {
 		t.Fatalf("DatabasePath = %q", cfg.DatabasePath)
 	}
 }
+
+func TestRequireOriginalKey(t *testing.T) {
+	for _, value := range []string{"", "  "} {
+		t.Setenv("ENCRYPTION_KEY", value)
+		if _, err := Load(":8888"); err == nil {
+			t.Fatal("missing key accepted")
+		}
+	}
+	t.Setenv("ENCRYPTION_KEY", " unchanged ")
+	cfg, err := Load(":8888")
+	if err != nil || cfg.EncryptionKey != " unchanged " {
+		t.Fatal("key was modified")
+	}
+}

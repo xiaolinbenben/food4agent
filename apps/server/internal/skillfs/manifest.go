@@ -22,7 +22,7 @@ type ManifestFile struct {
 	Size   int    `json:"size"`
 }
 
-// Manifest 是发给客户端的文件清单。Version 使用 sha256: 前缀的完整内容哈希。
+// Manifest 是文件清单。账号技能用完整哈希，公共技能用前 12 位。
 type Manifest struct {
 	Name    string         `json:"name"`
 	Version string         `json:"version"`
@@ -37,17 +37,15 @@ func ContentHash(files []File) (string, []ManifestFile, error) {
 	}
 	sorted := append([]File(nil), files...)
 	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Path < sorted[j].Path })
-	seen := make(map[string]struct{}, len(sorted))
 	manifestFiles := make([]ManifestFile, 0, len(sorted))
 	var total int
-	for _, file := range sorted {
-		if err := ValidateRelPath(file.Path); err != nil {
+	for i, file := range sorted {
+		if err := ValidateFilePath(file.Path); err != nil {
 			return "", nil, err
 		}
-		if _, ok := seen[file.Path]; ok {
+		if i > 0 && file.Path == sorted[i-1].Path {
 			return "", nil, errors.New("文件路径重复")
 		}
-		seen[file.Path] = struct{}{}
 		if len(file.Data) > MaxFileBytes {
 			return "", nil, errors.New("文件过大")
 		}

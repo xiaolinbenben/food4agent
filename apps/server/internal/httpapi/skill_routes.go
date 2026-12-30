@@ -19,7 +19,7 @@ func (a *API) listSkills(c *gin.Context) {
 	}
 	items, err := a.skills.List(c.Request.Context(), account.ID)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	if items == nil {
@@ -39,7 +39,7 @@ func (a *API) createSkill(c *gin.Context) {
 	}
 	detail, err := a.skills.Create(c.Request.Context(), account, name, displayName, description, visibility, zip)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, detail)
@@ -62,7 +62,7 @@ func (a *API) updateSkill(c *gin.Context) {
 	}
 	detail, err := a.skills.UpdateInfo(c.Request.Context(), account.ID, c.Param("name"), req.DisplayName, req.Description, req.Category, req.Visibility)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, detail)
@@ -74,7 +74,7 @@ func (a *API) deleteSkill(c *gin.Context) {
 		return
 	}
 	if err := a.skills.Delete(c.Request.Context(), account.ID, c.Param("name")); err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, gin.H{})
@@ -87,7 +87,7 @@ func (a *API) skillDetail(c *gin.Context) {
 	}
 	detail, err := a.skills.Detail(c.Request.Context(), ownerID, c.Param("name"))
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, detail)
@@ -125,7 +125,7 @@ func (a *API) saveDraft(c *gin.Context) {
 	}
 	detail, err := a.skills.SaveDraft(c.Request.Context(), account.ID, c.Param("name"), req.Files)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, detail)
@@ -142,7 +142,7 @@ func (a *API) uploadSkill(c *gin.Context) {
 	}
 	detail, err := a.skills.Upload(c.Request.Context(), account.ID, c.Param("name"), zip)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, detail)
@@ -162,7 +162,7 @@ func (a *API) publishSkill(c *gin.Context) {
 	}
 	version, err := a.skills.Publish(c.Request.Context(), account.ID, c.Param("name"), req.Changelog)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, version)
@@ -175,7 +175,7 @@ func (a *API) skillVersions(c *gin.Context) {
 	}
 	versions, err := a.skills.Versions(c.Request.Context(), account.ID, c.Param("name"))
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	if versions == nil {
@@ -197,25 +197,26 @@ func (a *API) rollbackSkill(c *gin.Context) {
 		return
 	}
 	if err := a.skills.Rollback(c.Request.Context(), account.ID, c.Param("name"), req.ContentHash); err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	detail, err := a.skills.Detail(c.Request.Context(), account.ID, c.Param("name"))
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, detail)
 }
 
 func (a *API) token(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	account, ok := a.requireAccount(c)
 	if !ok {
 		return
 	}
 	raw, err := a.tokens.Ensure(c.Request.Context(), account.ID)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, gin.H{"token": raw})
@@ -228,7 +229,7 @@ func (a *API) resetToken(c *gin.Context) {
 	}
 	raw, err := a.tokens.Reset(c.Request.Context(), account.ID)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, gin.H{"token": raw})
@@ -241,7 +242,7 @@ func (a *API) listInstallations(c *gin.Context) {
 	}
 	rows, err := a.skills.Installations(c.Request.Context(), account.ID)
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	if rows == nil {
@@ -271,7 +272,7 @@ func (a *API) saveInstallation(c *gin.Context) {
 		LocalPath: req.LocalPath, AutoUpdate: req.AutoUpdate,
 	})
 	if err != nil {
-		a.fail(c, err)
+		respondError(c, err)
 		return
 	}
 	response.OK(c, row)

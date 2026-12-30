@@ -20,12 +20,18 @@ const (
 var reservedHandles = map[string]struct{}{
 	"skills": {}, "registry": {}, "console": {}, "api": {}, "backend-api": {}, "docs": {},
 	"assets": {}, "static": {}, "login": {}, "settings": {},
-	"admin": {}, "wiki": {}, "healthz": {}, "skill": {},
+	"admin": {}, "wiki": {}, "geo": {}, "healthz": {}, "skill": {},
 }
 
 // ValidSlug 要求 2 到 32 位，小写字母、数字和短横线，且不能以短横线开头或结尾。
 func ValidSlug(value string) bool {
-	if len(value) < 2 || len(value) > MaxSlugLen {
+	return validName(value, MaxSlugLen)
+}
+
+func ValidPublicName(value string) bool { return validName(value, 64) }
+
+func validName(value string, limit int) bool {
+	if len(value) < 2 || len(value) > limit {
 		return false
 	}
 	if value[0] == '-' || value[len(value)-1] == '-' {
@@ -82,8 +88,8 @@ func ReservedSkillName(value string) bool {
 	return value == "new"
 }
 
-// ValidateRelPath 拒绝路径穿越、点文件和会占用页面地址的路径。
-func ValidateRelPath(value string) error {
+// ValidateFilePath 是两类技能共用的文件安全检查。
+func ValidateFilePath(value string) error {
 	if value == "" || len(value) > MaxPathLen || !utf8.ValidString(value) {
 		return errors.New("文件路径无效")
 	}
@@ -107,16 +113,31 @@ func ValidateRelPath(value string) error {
 			}
 		}
 	}
+	return nil
+}
+
+// 账号技能的文件路径还需要避开页面路由。公共技能使用独立的文件前缀。
+func ValidateRelPath(value string) error {
+	if err := ValidateFilePath(value); err != nil {
+		return err
+	}
+	return validateAccountRoute(value)
+}
+
+func validateAccountRoute(value string) error {
 	if value == "manifest.json" || value == "edit" || value == "versions" || strings.HasPrefix(value, "releases/") {
 		return errors.New("这个文件路径已被页面占用")
 	}
-	if len(parts) == 1 && len(parts[0]) == 64 && isHex(parts[0]) {
+	if ContentHashPath(value) {
 		return errors.New("这个文件路径已被版本地址占用")
 	}
 	return nil
 }
 
-func isHex(value string) bool {
+func ContentHashPath(value string) bool {
+	if len(value) != 64 {
+		return false
+	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
 		if c >= '0' && c <= '9' || c >= 'a' && c <= 'f' {
@@ -125,8 +146,4 @@ func isHex(value string) bool {
 		return false
 	}
 	return true
-}
-
-func ContentHashPath(value string) bool {
-	return len(value) == 64 && isHex(value)
 }

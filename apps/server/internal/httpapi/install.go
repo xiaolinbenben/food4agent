@@ -3,14 +3,11 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"food4agent/apps/server/internal/model"
 	"food4agent/apps/server/internal/skillfs"
-	"food4agent/apps/server/internal/store"
 	"github.com/gin-gonic/gin"
 )
 
@@ -47,61 +44,39 @@ func (a *API) serveInstall(c *gin.Context, loc installLocation) {
 		writeSkillNotFound(c)
 		return
 	}
+	c.Header("Cache-Control", installCache(skill))
+	c.Header("X-Content-Type-Options", "nosniff")
 	switch loc.Kind {
-	case "index":
-		files, readErr := a.publishedFiles(c, skill)
-		if readErr != nil {
-			writeSkillNotFound(c)
-			return
-		}
-		archive, digest, zipErr := archiveSkill(files)
-		if zipErr != nil {
-			writeSkillNotFound(c)
-			return
-		}
-		_ = archive
-		description := strings.TrimSpace(skill.Description)
-		if description == "" {
-			description = skill.Name
-		}
-		body, err := json.Marshal(discoveryDocument{
-			Schema: discoverySchema,
-			Skills: []discoverySkill{{
-				Name:        skill.Name,
-				Type:        "archive",
-				Description: description,
-				URL:         installArchiveURL(loc),
-				Digest:      digest,
-			}},
-		})
+	case "index", "zip":
+		files, err := a.skills.ReadPublished(skill)
 		if err != nil {
 			writeSkillNotFound(c)
 			return
 		}
-		c.Header("Cache-Control", installCache(skill))
-		c.Data(http.StatusOK, "application/json; charset=utf-8", body)
-	case "zip":
-		files, readErr := a.publishedFiles(c, skill)
-		if readErr != nil {
+		archive, err := skillfs.Zip(files)
+		if err != nil {
 			writeSkillNotFound(c)
 			return
 		}
-		archive, _, zipErr := archiveSkill(files)
-		if zipErr != nil {
-			writeSkillNotFound(c)
+		if loc.Kind == "zip" {
+			c.Data(http.StatusOK, "application/zip", archive)
 			return
 		}
-		c.Header("Cache-Control", installCache(skill))
-		c.Header("X-Content-Type-Options", "nosniff")
-		c.Data(http.StatusOK, "application/zip", archive)
+		sum := sha256.Sum256(archive)
+		description := strings.TrimSpace(skill.Description)
+		if description == "" {
+			description = skill.Name
+		}
+		c.JSON(http.StatusOK, discoveryDocument{Schema: discoverySchema, Skills: []discoverySkill{{
+			Name: skill.Name, Type: "archive", Description: description, URL: loc.Name + ".zip", Digest: "sha256:" + hex.EncodeToString(sum[:]),
+		}}})
 	case "file":
 		data, openErr := a.skills.Open(c.Request.Context(), skill, "", loc.File)
 		if openErr != nil {
 			writeSkillNotFound(c)
 			return
 		}
-		c.Header("Cache-Control", installCache(skill))
-		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("Content-Security-Policy", "sandbox; default-src 'none'")
 		c.Data(http.StatusOK, contentType(loc.File), data)
 	default:
 		writeSkillNotFound(c)
@@ -120,43 +95,11 @@ func (a *API) installAllowed(c *gin.Context, skill model.Skill, token string) bo
 	return skill.Visibility == model.VisibilityPublic
 }
 
-func (a *API) publishedFiles(c *gin.Context, skill model.Skill) ([]skillfs.File, error) {
-	if skill.CurrentContentHash == "" {
-		return nil, store.ErrNotFound
-	}
-	files, err := a.skills.ReadPublished(c.Request.Context(), skill)
-	if err != nil || len(files) == 0 {
-		return nil, store.ErrNotFound
-	}
-	return files, nil
-}
-
-func archiveSkill(files []skillfs.File) ([]byte, string, error) {
-	archive, err := skillfs.Zip(files)
-	if err != nil {
-		return nil, "", err
-	}
-	sum := sha256.Sum256(archive)
-	return archive, "sha256:" + hex.EncodeToString(sum[:]), nil
-}
-
-func installArchiveURL(loc installLocation) string {
-	return url.PathEscape(loc.Name) + ".zip"
-}
-
 func installCache(skill model.Skill) string {
 	if skill.Visibility == model.VisibilityPrivate {
 		return "private, no-store"
 	}
 	return "no-cache"
-}
-
-func requestOrigin(c *gin.Context) string {
-	scheme := "http"
-	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-	return scheme + "://" + c.Request.Host
 }
 
 func classifyInstall(requestPath string) (installLocation, bool) {

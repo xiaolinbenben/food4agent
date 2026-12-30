@@ -16,7 +16,7 @@ func TestAdminUsersAndSettings(t *testing.T) {
 	}
 
 	login := httptest.NewRecorder()
-	loginRequest := httptest.NewRequest(http.MethodPost, "/backend-api/admin/login", strings.NewReader(`{"username":"admin","password":"admin123"}`))
+	loginRequest := httptest.NewRequest(http.MethodPost, "/backend-api/admin/login", strings.NewReader(`{"username":"admin","password":"test-admin-password"}`))
 	loginRequest.Header.Set("Content-Type", "application/json")
 	handler.ServeHTTP(login, loginRequest)
 	if login.Code != http.StatusOK {
@@ -44,7 +44,7 @@ func TestAdminUsersAndSettings(t *testing.T) {
 	settingsRequest := httptest.NewRequest(http.MethodGet, "/backend-api/admin/settings", nil)
 	settingsRequest.AddCookie(cookie)
 	handler.ServeHTTP(settings, settingsRequest)
-	if settings.Code != http.StatusOK || !strings.Contains(settings.Body.String(), `"key":"mail.smtp_address"`) {
+	if settings.Code != http.StatusOK || !strings.Contains(settings.Body.String(), `"key":"SMTP_HOST"`) {
 		t.Fatalf("settings status = %d body = %s", settings.Code, settings.Body.String())
 	}
 
@@ -55,5 +55,25 @@ func TestAdminUsersAndSettings(t *testing.T) {
 	handler.ServeHTTP(save, saveRequest)
 	if save.Code != http.StatusOK || !strings.Contains(save.Body.String(), `"key":"agent.test"`) {
 		t.Fatalf("save settings status = %d body = %s", save.Code, save.Body.String())
+	}
+}
+
+func TestAdminSettingDeletionUsesPost(t *testing.T) {
+	h := testHandler(t)
+	login := callJSON(h, "POST", "/backend-api/admin/login", `{"username":"admin","password":"test-admin-password"}`, "")
+	if login.Code != 200 {
+		t.Fatal(login.Body)
+	}
+	cookie := login.Result().Cookies()[0].String()
+	const settings = "/backend-api/admin/settings"
+	save := callJSON(h, "POST", settings, `{"key":"test.removable","value":"test"}`, cookie)
+	if save.Code != 200 {
+		t.Fatal(save.Body)
+	}
+	if got := callJSON(h, "POST", settings+"/test.removable/delete", "", cookie); got.Code != 200 {
+		t.Fatal(got.Body)
+	}
+	if got := getSkillFile(t, h, settings, cookie); got.Code != 200 || strings.Contains(got.Body.String(), "test.removable") {
+		t.Fatal(got.Body)
 	}
 }

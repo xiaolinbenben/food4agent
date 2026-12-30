@@ -10,8 +10,22 @@ import (
 	"strings"
 )
 
-// ReadZip 解压技能包。单层根目录会被去掉。不执行压缩包里的任何文件。
+// ReadZip 读取账号技能包，拒绝会占用账号页面地址的文件。
 func ReadZip(body []byte) ([]File, error) {
+	files, err := ReadPublicZip(body)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range files {
+		if err := validateAccountRoute(f.Path); err != nil {
+			return nil, err
+		}
+	}
+	return files, nil
+}
+
+// ReadPublicZip 解压并校验文件，去掉单层根目录，不执行文件。
+func ReadPublicZip(body []byte) ([]File, error) {
 	if len(body) == 0 || len(body) > MaxZipBytes {
 		return nil, errors.New("压缩包大小无效")
 	}
@@ -32,7 +46,7 @@ func ReadZip(body []byte) ([]File, error) {
 		if info.Mode()&os.ModeSymlink != 0 {
 			return nil, errors.New("压缩包不能包含符号链接")
 		}
-		name := strings.TrimPrefix(strings.ReplaceAll(entry.Name, "\\", "/"), "/")
+		name := strings.ReplaceAll(entry.Name, "\\", "/")
 		if skipZipEntry(name) {
 			continue
 		}
@@ -65,13 +79,15 @@ func ReadZip(body []byte) ([]File, error) {
 		files = append(files, File{Path: name, Data: data, Mode: mode})
 	}
 	files = stripSharedRoot(files)
-	for i := range files {
-		if err := ValidateRelPath(files[i].Path); err != nil {
+	seen := make(map[string]bool, len(files))
+	for _, file := range files {
+		if err := ValidateFilePath(file.Path); err != nil {
 			return nil, err
 		}
-	}
-	if _, _, err := ContentHash(files); err != nil {
-		return nil, err
+		if seen[file.Path] {
+			return nil, errors.New("文件路径重复")
+		}
+		seen[file.Path] = true
 	}
 	return files, nil
 }

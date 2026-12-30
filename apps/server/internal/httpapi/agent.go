@@ -2,13 +2,11 @@ package httpapi
 
 import (
 	"bytes"
-	_ "embed"
-	"encoding/json"
+	"errors"
 	"image"
 	_ "image/jpeg"
 	"image/png"
 	"io"
-	"io/fs"
 	"net/http"
 	"strconv"
 	"strings"
@@ -19,18 +17,31 @@ import (
 	"golang.org/x/image/draw"
 )
 
-//go:embed agent-openapi.json
-var agentSpec []byte
+func (a *API) requireAgentToken(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	scheme, raw, _ := strings.Cut(c.GetHeader("Authorization"), " ")
+	if !strings.EqualFold(scheme, "Bearer") {
+		raw = ""
+	}
+	token, err := a.tokens.Lookup(c.Request.Context(), raw)
+	if err != nil {
+		c.Abort()
+		if errors.Is(err, store.ErrNotFound) {
+			c.Header("WWW-Authenticate", "Bearer")
+			response.Error(c, http.StatusUnauthorized, "请提供有效的账号访问令牌")
+		} else {
+			respondError(c, err)
+		}
+		return
+	}
+	_ = a.tokens.Touch(c.Request.Context(), token.ID)
+}
 
-func registerAgentRoutes(routes *gin.RouterGroup, webFS fs.FS, settings store.SettingStore) {
-	routes.GET("/openapi.json", func(c *gin.Context) {
-		c.Data(http.StatusOK, "application/json; charset=utf-8", agentSpec)
-	})
-	routes.GET("/search", publicSearch(webFS))
+func registerAgentRoutes(routes *gin.RouterGroup, registry *publicRegistry, settings store.SettingStore) {
+	routes.GET("/search", publicSearch(registry))
 	// Limit simultaneous decodes as well as the dimensions of each image.
 	slots := make(chan struct{}, 2)
 	routes.POST("/resize", func(c *gin.Context) {
-		c.Header("Cache-Control", "no-store")
 		select {
 		case slots <- struct{}{}:
 			defer func() { <-slots }()
@@ -43,29 +54,18 @@ func registerAgentRoutes(routes *gin.RouterGroup, webFS fs.FS, settings store.Se
 }
 
 type publicSkill struct {
-	Name       string `json:"name"`
-	Summary    string `json:"summary"`
-	URL        string `json:"url"`
-	searchText string
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+	URL     string `json:"url"`
 }
 
-// Only the built-in public registry is searchable. Never query account skills here.
-func publicSearch(webFS fs.FS) gin.HandlerFunc {
-	var index struct {
-		Skills []publicSkill `json:"skills"`
-	}
-	data, err := fs.ReadFile(webFS, "public/registry/skills.json")
-	if err != nil || json.Unmarshal(data, &index) != nil || index.Skills == nil {
-		return func(c *gin.Context) {
-			response.Error(c, http.StatusServiceUnavailable, "公共技能索引不可用")
-		}
-	}
-	for i := range index.Skills {
-		skill := &index.Skills[i]
-		skill.URL = "https://food4agent.com/skills/" + skill.Name
-		skill.searchText = strings.ToLower(skill.Name + " " + skill.Summary)
-	}
+func publicSearch(registry *publicRegistry) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		rows, err := registry.skills.Index()
+		if err != nil {
+			response.Error(c, http.StatusServiceUnavailable, "公共技能索引不可用")
+			return
+		}
 		q := strings.TrimSpace(c.Query("q"))
 		limit, err := strconv.Atoi(c.DefaultQuery("limit", "5"))
 		if q == "" || len([]rune(q)) > 100 || err != nil || limit < 1 || limit > 20 {
@@ -80,16 +80,16 @@ func publicSearch(webFS fs.FS) gin.HandlerFunc {
 		items := make([]publicSkill, 0, limit)
 		total := 0
 	search:
-		for i := range index.Skills {
-			skill := &index.Skills[i]
+		for _, skill := range rows {
+			text := strings.ToLower(skill.Name + " " + skill.Summary)
 			for _, term := range terms {
-				if !strings.Contains(skill.searchText, term) {
+				if !strings.Contains(text, term) {
 					continue search
 				}
 			}
 			total++
 			if len(items) < limit {
-				items = append(items, *skill)
+				items = append(items, publicSkill{Name: skill.Name, Summary: skill.Summary, URL: "https://food4agent.com/skills/" + skill.Name})
 			}
 		}
 		response.OK(c, gin.H{"items": items, "total": total})
